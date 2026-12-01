@@ -129,8 +129,11 @@ export function isPrivateOrReservedIp(ip: string): boolean {
       return true;
     }
 
-    // IPv4-mapped IPv6 ::ffff:0:0/96 and IPv4-compatible ::/96
-    if (allZeroPrefix && (g[5] === 0xffff || g[5] === 0)) {
+    // Deprecated IPv4-compatible ::/96 is not a public Internet destination.
+    if (allZeroPrefix && g[5] === 0) return true;
+
+    // IPv4-mapped IPv6 ::ffff:0:0/96: apply the IPv4 address policy.
+    if (allZeroPrefix && g[5] === 0xffff) {
       const embeddedV4 = ((g[6] << 16) | g[7]) >>> 0;
       return isPrivateOrReservedIpv4Int(embeddedV4);
     }
@@ -165,8 +168,8 @@ export function isPrivateOrReservedIp(ip: string): boolean {
       g[0] === 0x2001 &&
       (g[1] === 0x0000 || // Teredo
         g[1] === 0x0002 || // Benchmarking
-        g[1] === 0x0010 || // ORCHID
-        g[1] === 0x0020) // ORCHIDv2
+        (g[1] & 0xfff0) === 0x0010 || // ORCHID 2001:10::/28
+        (g[1] & 0xfff0) === 0x0020) // ORCHIDv2 2001:20::/28
     ) return true;
     if (g[0] === 0x2002) return true; // 6to4
 
