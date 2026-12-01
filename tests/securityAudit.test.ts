@@ -87,6 +87,10 @@ describe('DOWNLYX Phase 2.1: Security Hardening & Audit Tests', () => {
       '2001:2::1',
       '2001:10::1',
       '2001:20::1',
+      '2001:21::1', // ORCHIDv2 /28, not only the first /32
+      '2001:2f::1',
+      '2001:11::1', // ORCHID /28
+      '::8.8.8.8', // deprecated IPv4-compatible address
       '2002::1',
       'ff02::1',
     ];
