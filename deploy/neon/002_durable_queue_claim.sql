@@ -51,13 +51,15 @@ AS $function$
   candidate AS (
     SELECT job_id
       FROM public.downlyx_download_jobs
-     WHERE (
-       status = 'queued' AND next_attempt_at <= now()
+     WHERE p_worker_id IS NOT NULL
+       AND btrim(p_worker_id) <> ''
+       AND ((
+       status = 'queued' AND next_attempt_at <= now() AND attempts < max_attempts
      ) OR (
        status IN ('processing', 'verifying')
        AND lease_expires_at <= now()
        AND attempts < max_attempts
-     )
+     ))
      ORDER BY next_attempt_at ASC, created_at ASC
      FOR UPDATE SKIP LOCKED
      LIMIT 1
