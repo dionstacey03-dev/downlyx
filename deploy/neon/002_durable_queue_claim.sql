@@ -2,6 +2,26 @@
 -- Requires deploy/neon/001_initial_schema.sql and the lease columns added in
 -- the production database baseline. Execute as the migration owner.
 --
+ALTER TABLE public.downlyx_download_jobs
+  ADD COLUMN IF NOT EXISTS worker_id TEXT,
+  ADD COLUMN IF NOT EXISTS lease_expires_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS cancel_requested_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS object_key TEXT,
+  ADD COLUMN IF NOT EXISTS content_type TEXT,
+  ADD COLUMN IF NOT EXISTS file_name TEXT,
+  ADD COLUMN IF NOT EXISTS size_bytes BIGINT CHECK (size_bytes IS NULL OR size_bytes >= 0),
+  ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 3 CHECK (max_attempts >= 0);
+
+CREATE INDEX IF NOT EXISTS downlyx_jobs_claim_idx
+  ON public.downlyx_download_jobs (next_attempt_at ASC, created_at ASC)
+  WHERE status = 'queued';
+CREATE INDEX IF NOT EXISTS downlyx_jobs_lease_idx
+  ON public.downlyx_download_jobs (lease_expires_at ASC)
+  WHERE status IN ('processing', 'verifying');
+CREATE INDEX IF NOT EXISTS downlyx_jobs_owner_status_idx
+  ON public.downlyx_download_jobs (owner_id, status, created_at DESC);
+
 -- Claims exactly one eligible job in a single statement. FOR UPDATE SKIP
 -- LOCKED prevents concurrent workers from claiming the same row. Expired
 -- leases are reclaimable until max_attempts is reached; exhausted leases are
