@@ -83,7 +83,7 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
 
   try {
     const parsed = new URL(url);
-    if (parsed.protocol !== 'https:') return null;
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return null;
   } catch {
     return null;
   }
@@ -94,7 +94,20 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
 
   const createdAt = typeof value.createdAt === 'string' ? value.createdAt.slice(0, 64) : undefined;
   const jobId = typeof value.jobId === 'string' ? value.jobId.slice(0, 128) : undefined;
-  const downloadUrl = typeof value.downloadUrl === 'string' ? value.downloadUrl.slice(0, 2048) : undefined;
+  const rawDownloadUrl = typeof value.downloadUrl === 'string' ? value.downloadUrl.slice(0, 2048) : undefined;
+  let downloadUrl: string | undefined;
+  if (rawDownloadUrl?.startsWith('/api/downloads/')) {
+    downloadUrl = rawDownloadUrl;
+  } else if (rawDownloadUrl) {
+    try {
+      const parsedDownloadUrl = new URL(rawDownloadUrl);
+      if (parsedDownloadUrl.protocol === 'https:' && !parsedDownloadUrl.username && !parsedDownloadUrl.password) {
+        downloadUrl = parsedDownloadUrl.toString();
+      }
+    } catch {
+      downloadUrl = undefined;
+    }
+  }
   const expiresAt = typeof value.expiresAt === 'string' ? value.expiresAt.slice(0, 64) : undefined;
   const retryCount = typeof value.retryCount === 'number' && Number.isSafeInteger(value.retryCount) && value.retryCount >= 0
     ? Math.min(value.retryCount, 10)
@@ -195,7 +208,10 @@ export function createUserDataRouter(options?: UserDataRouterOptions) {
         : undefined;
       if (photoURL) {
         try {
-          if (new URL(photoURL).protocol !== 'https:') throw new Error('Invalid photo URL');
+          const parsedPhotoURL = new URL(photoURL);
+          if (parsedPhotoURL.protocol !== 'https:' || parsedPhotoURL.username || parsedPhotoURL.password) {
+            throw new Error('Invalid photo URL');
+          }
         } catch {
           res.status(400).json({ error: 'Profile photo URL must use HTTPS.' });
           return;
