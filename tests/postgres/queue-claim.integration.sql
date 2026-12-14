@@ -133,7 +133,7 @@ BEGIN
   -- Expired leases are reclaimed once, with the attempt count incremented.
   UPDATE public.downlyx_download_jobs
      SET lease_expires_at = now() - interval '1 second',
-         next_attempt_at = now() - interval '1 second'
+         next_attempt_at = now() + interval '1 hour'
    WHERE job_id = v_job_id;
 
   SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker-2', 60);
