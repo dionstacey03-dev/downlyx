@@ -16,7 +16,7 @@ DOWNLYX is a media utility web application for analyzing URLs and securely proce
 Requirements: Node.js, Bun, FFmpeg/FFprobe, and Firebase project configuration for authenticated API workflows. For isolated local development, copy `.env.example` to `.env`, set a real local `DOWNLYX_SESSION_SECRET`, and start both Firebase emulators before the app:
 
 ```bash
-firebase emulators:start --only auth,firestore
+firebase --config firebase.emulator.json emulators:start --only auth,firestore
 bun install --frozen-lockfile
 bun run dev
 ```
