@@ -237,7 +237,7 @@ export default function App() {
     await signOut(auth).catch(() => {});
   }, []);
 
-  // Hydrate Firestore profile, download history, and backend UID-scoped active jobs
+  // Hydrate authenticated API profile, download history, and UID-scoped active jobs
   useEffect(() => {
     if (!authReady || !firebaseUser || !emailVerified) {
       return;
@@ -261,7 +261,7 @@ export default function App() {
             setPreferences(profile.preferences);
           },
           () => {
-            // Firestore listener permission or offline fallback
+            // User-data API is temporarily unavailable; the next poll will retry.
           }
         );
 
@@ -270,7 +270,7 @@ export default function App() {
           (fsItems) => {
             if (!active) return;
             setHistory((prev) => {
-              // Merge active runtime jobs with persisted Firestore items
+              // Merge active runtime jobs with persisted API history items
               const byId = new Map<string, HistoryItem>();
               for (const item of fsItems) byId.set(item.id, item);
               for (const existing of prev) {
