@@ -11,6 +11,7 @@ describe('Firebase multi-database configuration', () => {
     firestoreDatabaseId: string;
   };
   const storeSource = fs.readFileSync(path.resolve(process.cwd(), 'server/storage/userDataStore.ts'), 'utf8');
+  const adminSource = fs.readFileSync(path.resolve(process.cwd(), 'server/security/firebaseAdmin.ts'), 'utf8');
 
   it('deploys the rules file to both the default and client-named Firestore databases', () => {
     assert.ok(Array.isArray(firebaseJson.firestore));
@@ -18,6 +19,7 @@ describe('Firebase multi-database configuration', () => {
     assert.ok(configuredIds.includes('(default)'));
     assert.ok(configuredIds.includes(applet.firestoreDatabaseId));
     assert.ok(firebaseJson.firestore.every((entry) => entry.rules === 'firestore.rules'));
+    assert.ok(adminSource.includes(`'${applet.firestoreDatabaseId}'`));
   });
 
   it('recursively removes user workspace records from the client database as well as backend data', () => {
