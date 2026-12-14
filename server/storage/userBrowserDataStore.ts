@@ -209,6 +209,7 @@ export async function appendUserActivity(
   assertUid(uid);
   const activityId = randomUUID();
   const payload: UserDataPayload = {
+    id: activityId,
     ownerUid: uid,
     action: cleanString(action, 64),
     metadata: asPayload(details),
