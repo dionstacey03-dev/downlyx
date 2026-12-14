@@ -49,6 +49,11 @@ describe('named Firestore database security rules', () => {
         createdAt: Timestamp.now(),
         updatedAt: Timestamp.now(),
       });
+      await adminDb.collection('users').doc('another-user').set({ uid: 'another-user' });
+      await adminDb.collection('users').doc('another-user').collection('downloads').doc('seed').set({
+        ownerUid: 'another-user',
+        createdAt: Timestamp.now(),
+      });
 
       await signInWithEmailAndPassword(auth, email, password);
       const ownQuery = query(
@@ -99,6 +104,7 @@ describe('named Firestore database security rules', () => {
       assert.equal((await namedDb.collection('users').doc(uid).get()).exists, false);
       assert.equal((await namedDb.collection('users').doc(uid).collection('downloads').get()).size, 0);
       assert.equal((await namedDb.collection('users').doc(uid).collection('activity').get()).size, 0);
+      await defaultDb.recursiveDelete(defaultDb.collection('users').doc('another-user'));
     } finally {
       await signOut(auth).catch(() => {});
       if (uid) {
