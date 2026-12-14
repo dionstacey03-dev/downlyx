@@ -34,7 +34,7 @@ describe('Firebase multi-database configuration', () => {
   it('connects both Firebase SDKs to emulators only in development', () => {
     assert.match(clientFirebaseSource, /import\.meta\.env\.DEV/);
     assert.match(clientFirebaseSource, /connectFirestoreEmulator/);
-    assert.match(clientFirebaseSource, /isFirestoreEmulatorActive\\s*\\?\\s*getFirestore\\(app\\)\\s*:\\s*getFirestore\\(app,\\s*firebaseConfig\\.firestoreDatabaseId\\)/);
+    assert.match(clientFirebaseSource, /isFirestoreEmulatorActive\s*\?\s*getFirestore\(app\)\s*:\s*getFirestore\(app,\s*firebaseConfig\.firestoreDatabaseId\)/);
     assert.match(clientStoreSource, /isAuthEmulatorActive && !isFirestoreEmulatorActive/);
   });
 
