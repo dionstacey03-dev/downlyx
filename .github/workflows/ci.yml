@@ -73,8 +73,12 @@ jobs:
             -c "GRANT CONNECT ON DATABASE downlyx TO downlyx_runtime; GRANT USAGE ON SCHEMA public TO downlyx_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.downlyx_user_data TO downlyx_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.downlyx_download_jobs TO downlyx_runtime;"
           psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
             -f deploy/neon/002_durable_queue_claim.sql
+          psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
+            -f deploy/neon/003_user_data.sql
           PGPASSWORD=ci-only-runtime-password psql -h 127.0.0.1 -U downlyx_runtime -d downlyx -v ON_ERROR_STOP=1 \
             -f tests/postgres/queue-claim.integration.sql
+          PGPASSWORD=ci-only-runtime-password psql -h 127.0.0.1 -U downlyx_runtime -d downlyx -v ON_ERROR_STOP=1 \
+            -f tests/postgres/user-data.integration.sql
 
       - name: Build
         run: bun run build
