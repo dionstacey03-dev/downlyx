@@ -58,6 +58,9 @@ jobs:
       - name: Typecheck
         run: bun run lint
 
+      - name: Lint Firestore security rules
+        run: bun run lint:rules
+
       - name: Test
         run: bun run test
 
