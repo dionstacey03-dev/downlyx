@@ -4,6 +4,7 @@ import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
 import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 export interface VerifiedFirebaseUser {
   uid: string;
@@ -110,6 +111,15 @@ export function getFirebaseAdminApp(): App {
   }
   const projectId = resolveFirebaseProjectId();
   return initializeApp({ projectId });
+}
+
+export const FIRESTORE_CLIENT_DATABASE_ID =
+  process.env.FIRESTORE_CLIENT_DATABASE_ID?.trim() ||
+  'ai-studio-downlyx-d7ccf814-05b9-4dfc-973c-43138707d897';
+
+export function getFirebaseAdminFirestore(databaseId?: string): Firestore {
+  const app = getFirebaseAdminApp();
+  return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 }
 
 function mapDecodedToken(decoded: DecodedIdToken): VerifiedFirebaseUser {
