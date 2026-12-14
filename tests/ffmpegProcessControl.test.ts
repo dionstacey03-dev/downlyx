@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { isChildProcessRunning } from '../server/worker/ffmpegProcessor.ts';
 
 describe('FFmpeg child-process termination', () => {
@@ -14,4 +16,13 @@ describe('FFmpeg child-process termination', () => {
     assert.equal(isChildProcessRunning(exitedChild), false);
     assert.equal(isChildProcessRunning(signaledAndExitedChild), false);
   });
+  it('does not force process exit before the final worker event can flush', () => {
+    const workerSource = fs.readFileSync(
+      path.resolve(process.cwd(), 'server/worker/workerProcess.ts'),
+      'utf8'
+    );
+    assert.doesNotMatch(workerSource, /process\\.exit\\(/);
+    assert.match(workerSource, /MAX_WORKER_INPUT_BYTES = 16 \\* 1024/);
+  });
+
 });
