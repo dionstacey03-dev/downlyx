@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit",
+    "lint:rules": "eslint firestore.rules",
     "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
     "test:postgres": "tsx --test --test-concurrency=1 tests/postgres/*.test.ts",
     "migrate:firestore-to-neon": "tsx scripts/migrate-firestore-to-neon.ts"
