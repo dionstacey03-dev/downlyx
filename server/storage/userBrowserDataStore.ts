@@ -159,9 +159,7 @@ export async function upsertUserDownload(
       ...normalized,
       id: downloadId,
       ownerUid: uid,
-      createdAt: existing.exists
-        ? existing.data()?.createdAt
-        : FieldValue.serverTimestamp(),
+      createdAt: existing.data()?.createdAt ?? FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true }
