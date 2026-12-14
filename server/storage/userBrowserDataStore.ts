@@ -142,7 +142,11 @@ export async function upsertUserDownload(
     throw new Error('Invalid download identifier.');
   }
 
-  const normalized = asPayload(payload);
+  const normalized = {
+    ...asPayload(payload),
+    id: downloadId,
+    ownerUid: uid,
+  };
   if (usePostgresDataStore()) {
     await upsertPostgresUserDownload(uid, downloadId, normalized);
     return;
@@ -203,7 +207,7 @@ export async function appendUserActivity(
   const payload: UserDataPayload = {
     ownerUid: uid,
     action: cleanString(action, 64),
-    details: asPayload(details),
+    metadata: asPayload(details),
     timestamp: new Date().toISOString(),
   };
 
