@@ -53,23 +53,50 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  IF p_lease_seconds IS NOT NULL AND (p_lease_seconds < 1 OR p_lease_seconds > 3600) THEN
-    RAISE EXCEPTION 'Lease duration must be between 1 and 3600 seconds.'
+  IF p_lease_seconds IS NOT NULL AND (p_lease_seconds < 30 OR p_lease_seconds > 900) THEN
+    RAISE EXCEPTION 'Lease duration must be between 30 and 900 seconds.'
       USING ERRCODE = '22023';
   END IF;
 
   RETURN QUERY
-  WITH exhausted AS (
+  WITH cancelled AS (
+    -- A queued cancellation can complete immediately. A running job is only
+    -- finalized here after its lease expires; an active worker owns stopping it.
     UPDATE public.downlyx_download_jobs
-       SET status = 'failed',
-           error_code = 'worker_lease_expired',
+       SET status = 'cancelled',
+           error_code = 'cancelled_by_user',
            worker_id = NULL,
            lease_expires_at = NULL,
            updated_at = pg_catalog.clock_timestamp()
-     WHERE status IN ('processing', 'verifying')
-       AND cancel_requested_at IS NULL
-       AND lease_expires_at <= pg_catalog.clock_timestamp()
-       AND attempts >= max_attempts
+     WHERE cancel_requested_at IS NOT NULL
+       AND (
+         status = 'queued'
+         OR (
+           status IN ('processing', 'verifying')
+           AND lease_expires_at <= pg_catalog.clock_timestamp()
+         )
+       )
+    RETURNING job_id
+  ),
+  exhausted AS (
+    UPDATE public.downlyx_download_jobs
+       SET status = 'failed',
+           error_code = CASE
+             WHEN status = 'queued' THEN 'worker_attempts_exhausted'
+             ELSE 'worker_lease_expired'
+           END,
+           worker_id = NULL,
+           lease_expires_at = NULL,
+           updated_at = pg_catalog.clock_timestamp()
+     WHERE cancel_requested_at IS NULL
+       AND (
+         (status = 'queued' AND attempts >= max_attempts)
+         OR (
+           status IN ('processing', 'verifying')
+           AND lease_expires_at <= pg_catalog.clock_timestamp()
+           AND attempts >= max_attempts
+         )
+       )
     RETURNING job_id
   ),
   candidate AS (
@@ -90,7 +117,7 @@ BEGIN
   )
   UPDATE public.downlyx_download_jobs AS job
      SET status = 'processing',
-         worker_id = p_worker_id,
+         worker_id = v_worker_id,
          lease_expires_at = pg_catalog.clock_timestamp() + pg_catalog.make_interval(
            secs => GREATEST(30, LEAST(COALESCE(p_lease_seconds, 180), 900))
          ),
