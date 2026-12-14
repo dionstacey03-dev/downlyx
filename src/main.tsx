@@ -5,10 +5,7 @@ import { isApiBaseConfigured } from './utils/api.ts';
 import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import './index.css';
 
-const requiresApiOrigin =
-  import.meta.env.PROD &&
-  window.location.hostname.endsWith('vercel.app') &&
-  !isApiBaseConfigured;
+const requiresApiOrigin = import.meta.env.PROD && !isApiBaseConfigured;
 const needsConfiguration = !isFirebaseConfigured || requiresApiOrigin;
 
 createRoot(document.getElementById('root')!).render(
