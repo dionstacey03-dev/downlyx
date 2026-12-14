@@ -146,6 +146,57 @@ describe('authenticated user-data API with Neon storage', () => {
     const terminalBody = await terminalRead.json() as { downloads: Array<{ status: string }> };
     assert.equal(terminalBody.downloads[0].status, 'completed');
 
+    const activeCreate = await request('user-one-token', '/api/user/downloads', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'download-qa-active',
+        record: {
+          url: 'https://cdn.example.test/original.mp4',
+          platform: 'direct',
+          platformName: 'Original Source',
+          mediaType: 'Video',
+          format: 'mp4',
+          qualityPreference: 'best',
+          status: 'processing',
+          fileSize: 100,
+          resourceId: 'original-resource',
+          note: 'initial',
+        },
+      }),
+    });
+    assert.equal(activeCreate.status, 201);
+
+    const activeUpdate = await request('user-one-token', '/api/user/downloads', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'download-qa-active',
+        record: {
+          url: 'https://cdn.example.test/changed.mp4',
+          platform: 'direct',
+          platformName: 'Changed Source',
+          mediaType: 'Audio',
+          format: 'mp3',
+          qualityPreference: 'audio',
+          status: 'completed',
+          fileSize: 300,
+          resourceId: 'changed-resource',
+          note: 'finished',
+        },
+      }),
+    });
+    assert.equal(activeUpdate.status, 201);
+    const activeRead = await request('user-one-token', '/api/user/downloads');
+    const activeBody = await activeRead.json() as { downloads: Array<Record<string, unknown>> };
+    const activeRecord = activeBody.downloads.find((item) => item.id === 'download-qa-active');
+    assert.ok(activeRecord);
+    assert.equal(activeRecord.status, 'completed');
+    assert.equal(activeRecord.url, 'https://cdn.example.test/original.mp4');
+    assert.equal(activeRecord.platformName, 'Original Source');
+    assert.equal(activeRecord.qualityPreference, 'best');
+    assert.equal(activeRecord.resourceId, 'original-resource');
+    assert.equal(activeRecord.fileSize, 300);
+    assert.equal(activeRecord.note, 'finished');
+
     const otherDownloads = await request('user-two-token', '/api/user/downloads');
     const otherDownloadBody = await otherDownloads.json() as { downloads: unknown[] };
     assert.equal(otherDownloadBody.downloads.length, 0);
