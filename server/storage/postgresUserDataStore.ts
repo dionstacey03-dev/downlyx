@@ -182,7 +182,13 @@ export async function upsertPostgresUserDownload(
     )
     ON CONFLICT (owner_id, download_id)
     DO UPDATE SET
-      payload = EXCLUDED.payload,
+      payload = current_download.payload || jsonb_build_object(
+        'status', EXCLUDED.payload -> 'status',
+        'format', EXCLUDED.payload -> 'format',
+        'fileSize', EXCLUDED.payload -> 'fileSize',
+        'note', EXCLUDED.payload -> 'note',
+        'updatedAt', EXCLUDED.payload -> 'updatedAt'
+      ),
       updated_at = EXCLUDED.updated_at
     WHERE COALESCE(
       current_download.payload ->> 'status',
