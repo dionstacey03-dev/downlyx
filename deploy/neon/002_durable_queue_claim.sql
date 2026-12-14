@@ -33,6 +33,11 @@ CREATE INDEX IF NOT EXISTS downlyx_jobs_lease_idx
   ON public.downlyx_download_jobs (lease_expires_at ASC)
   WHERE status IN ('processing', 'verifying');
 
+CREATE INDEX IF NOT EXISTS downlyx_jobs_cancel_idx
+  ON public.downlyx_download_jobs (lease_expires_at ASC, created_at ASC)
+  WHERE cancel_requested_at IS NOT NULL
+    AND status IN ('queued', 'processing', 'verifying');
+
 CREATE INDEX IF NOT EXISTS downlyx_jobs_owner_status_idx
   ON public.downlyx_download_jobs (owner_id, status, created_at DESC);
 
