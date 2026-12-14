@@ -74,6 +74,8 @@ export class MediaWorkerManager {
   private maxDurationSeconds: number;
   private timeoutMs: number;
   private retryDelayMs: number;
+  private jobRetentionMs: number;
+  private maxRetainedJobs: number;
   private customExecutor?: CustomWorkerExecutor;
   private sweeperTimer?: NodeJS.Timeout;
 
@@ -86,6 +88,8 @@ export class MediaWorkerManager {
     maxDurationSeconds?: number;
     timeoutMs?: number;
     retryDelayMs?: number;
+    jobRetentionMs?: number;
+    maxRetainedJobs?: number;
     customExecutor?: CustomWorkerExecutor;
     disableAutoSweeper?: boolean;
   }) {
@@ -101,6 +105,8 @@ export class MediaWorkerManager {
       options?.maxDurationSeconds ?? DEFAULT_MAX_MEDIA_DURATION_SECONDS;
     this.timeoutMs = options?.timeoutMs ?? 90_000;
     this.retryDelayMs = options?.retryDelayMs ?? 600;
+    this.jobRetentionMs = options?.jobRetentionMs ?? 24 * 60 * 60 * 1000;
+    this.maxRetainedJobs = options?.maxRetainedJobs ?? 5000;
     this.customExecutor = options?.customExecutor;
 
     if (!options?.disableAutoSweeper) {
@@ -126,7 +132,7 @@ export class MediaWorkerManager {
     const activePaths = new Set<string>();
     const activeJobIds = new Set<string>();
 
-    for (const record of this.jobs.values()) {
+    for (const [jobId, record] of this.jobs.entries()) {
       const status = record.job.status;
       if (status === 'queued' || status === 'processing' || status === 'verifying') {
         activeJobIds.add(record.job.id);
@@ -134,16 +140,55 @@ export class MediaWorkerManager {
         continue;
       }
 
-      if (record.job.expiresAt && now > Date.parse(record.job.expiresAt)) {
+      if (status === 'completed') {
+        const expiresAt = record.job.expiresAt
+          ? Date.parse(record.job.expiresAt)
+          : Date.parse(record.job.updatedAt) + this.fileTtlMs;
+        if (Number.isFinite(expiresAt) && now > expiresAt) {
+          await removeJobTempDir(record.job.id, this.tempDir);
+          this.jobs.delete(jobId);
+          continue;
+        }
+        if (record.filePath) {
+          activeJobIds.add(record.job.id);
+          activePaths.add(record.filePath);
+        }
+        continue;
+      }
+
+      const terminalAt = Date.parse(record.job.updatedAt);
+      if (
+        (status === 'failed' || status === 'cancelled') &&
+        Number.isFinite(terminalAt) &&
+        now - terminalAt > this.jobRetentionMs
+      ) {
+        await removeJobTempDir(record.job.id, this.tempDir);
+        this.jobs.delete(jobId);
+        continue;
+      }
+
+      if (record.filePath) {
         await removeJobTempDir(record.job.id, this.tempDir);
         record.filePath = undefined;
         record.fileId = undefined;
         record.job.downloadUrl = undefined;
         record.job.downloadToken = undefined;
-      } else if (record.filePath) {
-        activeJobIds.add(record.job.id);
-        activePaths.add(record.filePath);
       }
+    }
+
+    // Keep terminal job history bounded even if a high-volume owner creates
+    // more jobs than the time-based retention window would normally prune.
+    const terminalEntries = Array.from(this.jobs.entries())
+      .filter(([, record]) =>
+        record.job.status === 'completed' ||
+        record.job.status === 'failed' ||
+        record.job.status === 'cancelled'
+      )
+      .sort((a, b) => a[1].job.updatedAt.localeCompare(b[1].job.updatedAt));
+    const excess = Math.max(0, terminalEntries.length - this.maxRetainedJobs);
+    for (const [jobId, record] of terminalEntries.slice(0, excess)) {
+      await removeJobTempDir(record.job.id, this.tempDir);
+      this.jobs.delete(jobId);
     }
 
     return sweepExpiredTempFiles({
@@ -533,7 +578,7 @@ export class MediaWorkerManager {
         results.push({ ...record.job });
       }
     }
-    return results.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return results.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 100);
   }
 
   public getJobForOwner(
@@ -625,7 +670,12 @@ export class MediaWorkerManager {
     record.job.downloadUrl = undefined;
     record.job.downloadToken = undefined;
 
-    return { ok: true, job: { ...record.job } };
+    const job = { ...record.job };
+    // DELETE removes terminal jobs from the API list; active jobs remain as
+    // cancelled records so the client can observe the cancellation result.
+    if (!wasActive) this.jobs.delete(jobId);
+
+    return { ok: true, job };
   }
 
   public resolveDownloadableFile(params: {
