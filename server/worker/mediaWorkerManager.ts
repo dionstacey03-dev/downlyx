@@ -69,6 +69,7 @@ export class MediaWorkerManager {
   private tempDir: string;
   private fileTtlMs: number;
   private maxConcurrentPerOwner: number;
+  private maxConcurrentTotal: number;
   private maxBytes: number;
   private maxTotalStorageBytes: number;
   private maxDurationSeconds: number;
@@ -83,6 +84,7 @@ export class MediaWorkerManager {
     tempDir?: string;
     fileTtlMs?: number;
     maxConcurrentPerOwner?: number;
+    maxConcurrentTotal?: number;
     maxBytes?: number;
     maxTotalStorageBytes?: number;
     maxDurationSeconds?: number;
@@ -98,6 +100,7 @@ export class MediaWorkerManager {
     );
     this.fileTtlMs = options?.fileTtlMs ?? 5 * 60 * 1000;
     this.maxConcurrentPerOwner = options?.maxConcurrentPerOwner ?? 3;
+    this.maxConcurrentTotal = options?.maxConcurrentTotal ?? 2;
     this.maxBytes = options?.maxBytes ?? 50 * 1024 * 1024;
     this.maxTotalStorageBytes =
       options?.maxTotalStorageBytes ?? DEFAULT_MAX_TOTAL_TEMP_BYTES;
@@ -211,15 +214,23 @@ export class MediaWorkerManager {
     { ok: true; job: DownloadJob } | { ok: false; status: number; error: string }
   > {
     let activeForOwner = 0;
+    let activeTotal = 0;
     for (const record of this.jobs.values()) {
-      if (
-        record.ownerId === params.ownerId &&
-        (record.job.status === 'queued' ||
-          record.job.status === 'processing' ||
-          record.job.status === 'verifying')
-      ) {
-        activeForOwner += 1;
-      }
+      const isActive =
+        record.job.status === 'queued' ||
+        record.job.status === 'processing' ||
+        record.job.status === 'verifying';
+      if (!isActive) continue;
+      activeTotal += 1;
+      if (record.ownerId === params.ownerId) activeForOwner += 1;
+    }
+
+    if (activeTotal >= this.maxConcurrentTotal) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'The media worker is at its current capacity. Please retry shortly.',
+      };
     }
 
     if (activeForOwner >= this.maxConcurrentPerOwner) {
