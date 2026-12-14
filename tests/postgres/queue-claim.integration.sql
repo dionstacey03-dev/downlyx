@@ -63,7 +63,7 @@ BEGIN
     (job_id, owner_id, status, request)
   VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/d.mp4"}');
 
-  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 999999);
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 901);
   IF NOT FOUND OR v_job.job_id <> v_job_id THEN
     RAISE EXCEPTION 'valid worker did not claim the eligible job';
   END IF;
