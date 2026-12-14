@@ -12,9 +12,20 @@ import { assertSessionSecretConfigured } from './server/security/sessionAuth.ts'
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function assertDataStoreConfigured(): void {
+  const configuredStore = (process.env.DOWNLYX_DATA_STORE || 'firestore').trim().toLowerCase();
+  if (configuredStore !== 'firestore' && configuredStore !== 'postgres') {
+    throw new Error('DOWNLYX_DATA_STORE must be either "firestore" or "postgres".');
+  }
+  if (configuredStore === 'postgres' && !process.env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is required when DOWNLYX_DATA_STORE=postgres.');
+  }
+}
+
 async function createServer() {
   // Validate security-critical configuration before opening the listener.
   assertSessionSecretConfigured();
+  assertDataStoreConfigured();
   const app = express();
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
