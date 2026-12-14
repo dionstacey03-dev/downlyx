@@ -150,8 +150,8 @@ function asyncHandler(
 export function createUserDataRouter() {
   const router = express.Router();
   const requireAuth = createFirebaseAuthMiddleware();
-  const readLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
-  const writeLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+  const readLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 300 });
+  const writeLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
