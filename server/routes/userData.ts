@@ -2,13 +2,14 @@ import express from 'express';
 import type { Request, RequestHandler, Response } from 'express';
 import {
   createFirebaseAuthMiddleware,
+  requireRecentAuthentication,
   requireVerifiedEmail,
   type FirebaseAuthRequest,
 } from '../security/firebaseAdmin.ts';
 import { createRateLimiter } from '../security/urlSecurity.ts';
 import { DEFAULT_PREFERENCES, normalizeQualityPreference } from '../../src/utils/platformDetector.ts';
 import type { FormatPreference, UserPreferences } from '../../src/types/media.ts';
-import { setUserPreferences } from '../storage/userDataStore.ts';
+import { deleteUserData, setUserPreferences } from '../storage/userDataStore.ts';
 import {
   appendUserActivity,
   deleteUserDownloads,
@@ -248,6 +249,16 @@ export function createUserDataRouter() {
         sanitizeActivityDetails(body.metadata)
       );
       res.status(201).json({ saved: true });
+    })
+  );
+
+  router.delete(
+    '/user/data',
+    writeLimiter,
+    requireRecentAuthentication,
+    asyncHandler(async (req, res) => {
+      await deleteUserData(req.authUser!.uid);
+      res.status(200).json({ deleted: true });
     })
   );
 
