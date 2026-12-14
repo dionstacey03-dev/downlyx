@@ -813,13 +813,15 @@ describe('DOWNLYX Phase 3: Secure Media Download Engine', () => {
           await manager.cleanupExpiredFiles();
 
           assert.equal(fs.readdirSync(tempDir).length, 0);
+          assert.equal(manager.listJobsForOwner('uid-ttl').length, 0);
+          assert.equal(manager.getJobForOwner(job.id, 'uid-ttl').ok, false);
           const expiredFetch = await fetch(`${baseUrl}${done.downloadUrl}`, {
             headers: {
               Authorization: `Bearer ${token}`,
               'X-Download-Token': done.downloadToken!,
             },
           });
-          assert.equal(expiredFetch.status, 403);
+          assert.equal(expiredFetch.status, 404);
         }
       );
     } finally {
