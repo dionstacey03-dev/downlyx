@@ -63,4 +63,14 @@ describe('Phase 4: Firestore Security Rules & Blueprint Validation', () => {
     assert.match(rules, /'autoRetry'/);
     assert.doesNotMatch(rules, /isAdmin|subscriptionTier|credits/);
   });
+  it('authorizes owner-scoped subcollection queries by path rather than requiring an unqueryable owner field', () => {
+    const downloadRule = rules.match(/match \/downloads\/\{downloadId\} \{([\s\S]*?)\n      \}/)?.[1] ?? '';
+    const activityRule = rules.match(/match \/activity\/\{activityId\} \{([\s\S]*?)\n      \}/)?.[1] ?? '';
+
+    assert.match(downloadRule, /allow list: if isValidId\(uid\) && isVerifiedOwner\(uid\);/);
+    assert.match(activityRule, /allow list: if isValidId\(uid\) && isVerifiedOwner\(uid\);/);
+    assert.doesNotMatch(downloadRule, /allow list:[^;]*resource\.data\.ownerUid/);
+    assert.doesNotMatch(activityRule, /allow list:[^;]*resource\.data\.ownerUid/);
+  });
+
 });
