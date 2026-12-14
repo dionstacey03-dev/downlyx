@@ -56,17 +56,17 @@ describe('PostgreSQL user data adapter', () => {
 
     await sql`
       INSERT INTO public.downlyx_user_profiles (user_id, profile)
-      VALUES (${uid}, ${JSON.stringify({ displayName: 'QA User' })}::jsonb)
+      VALUES (${uid}, ${sql.json({ displayName: 'QA User' })})
     `;
     await sql`
       INSERT INTO public.downlyx_user_download_history
         (owner_id, download_id, payload)
-      VALUES (${uid}, 'download-1', ${JSON.stringify({ status: 'completed' })}::jsonb)
+      VALUES (${uid}, 'download-1', ${sql.json({ status: 'completed' })})
     `;
     await sql`
       INSERT INTO public.downlyx_user_activity
         (owner_id, activity_id, payload)
-      VALUES (${uid}, 'activity-1', ${JSON.stringify({ action: 'download_completed' })}::jsonb)
+      VALUES (${uid}, 'activity-1', ${sql.json({ action: 'download_completed' })})
     `;
 
     await deletePostgresUserData(uid);
