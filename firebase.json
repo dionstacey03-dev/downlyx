@@ -1,11 +1,22 @@
 {
-  "firestore": {
-    "rules": "firestore.rules"
-  },
+  "firestore": [
+    {
+      "database": "(default)",
+      "rules": "firestore.rules"
+    },
+    {
+      "database": "ai-studio-downlyx-d7ccf814-05b9-4dfc-973c-43138707d897",
+      "rules": "firestore.rules"
+    }
+  ],
   "emulators": {
     "auth": {
       "host": "127.0.0.1",
       "port": 9099
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080
     },
     "ui": {
       "enabled": false
