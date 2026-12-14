@@ -6,6 +6,9 @@ import {
   type FirebaseAuthRequest,
 } from '../security/firebaseAdmin.ts';
 import { createRateLimiter } from '../security/urlSecurity.ts';
+import { DEFAULT_PREFERENCES, normalizeQualityPreference } from '../../src/utils/platformDetector.ts';
+import type { FormatPreference, UserPreferences } from '../../src/types/media.ts';
+import { setUserPreferences } from '../storage/userDataStore.ts';
 import {
   appendUserActivity,
   deleteUserDownloads,
@@ -26,6 +29,32 @@ function cleanString(value: unknown, maxLength: number): string | null {
   if (typeof value !== 'string') return null;
   const normalized = value.trim();
   return normalized && normalized.length <= maxLength ? normalized : null;
+}
+
+function sanitizeUserPreferences(value: unknown): UserPreferences {
+  const source = isRecord(value) ? value : {};
+  const formats = new Set<FormatPreference>(['mp4', 'webm', 'mp3', 'm4a']);
+  const defaultFormat = typeof source.defaultFormat === 'string' &&
+    formats.has(source.defaultFormat as FormatPreference)
+      ? source.defaultFormat as FormatPreference
+      : DEFAULT_PREFERENCES.defaultFormat;
+
+  return {
+    defaultQuality: normalizeQualityPreference(source.defaultQuality),
+    defaultFormat,
+    autoDetectClipboard: typeof source.autoDetectClipboard === 'boolean'
+      ? source.autoDetectClipboard
+      : DEFAULT_PREFERENCES.autoDetectClipboard,
+    saveHistoryLocally: typeof source.saveHistoryLocally === 'boolean'
+      ? source.saveHistoryLocally
+      : DEFAULT_PREFERENCES.saveHistoryLocally,
+    autoRetry: typeof source.autoRetry === 'boolean'
+      ? source.autoRetry
+      : DEFAULT_PREFERENCES.autoRetry,
+    workspaceName: typeof source.workspaceName === 'string' && source.workspaceName.trim()
+      ? source.workspaceName.trim().slice(0, 60)
+      : DEFAULT_PREFERENCES.workspaceName,
+  };
 }
 
 function sanitizeDownloadRecord(value: unknown): JsonObject | null {
@@ -126,15 +155,20 @@ export function createUserDataRouter() {
     writeLimiter,
     asyncHandler(async (req, res) => {
       const body = isRecord(req.body) ? req.body : {};
+      const preferences = body.preferences === undefined
+        ? undefined
+        : sanitizeUserPreferences(body.preferences);
       const fields: JsonObject = {
         displayName: typeof body.displayName === 'string' ? body.displayName.slice(0, 100) : '',
         photoURL: typeof body.photoURL === 'string' ? body.photoURL.slice(0, 2048) : '',
+        ...(preferences ? { preferences } : {}),
       };
       const profile = await upsertUserProfile(
         req.authUser!.uid,
         fields,
         typeof req.authUser!.email === 'string' ? req.authUser!.email : undefined
       );
+      if (preferences) await setUserPreferences(req.authUser!.uid, preferences);
       res.status(200).json({ profile });
     })
   );
