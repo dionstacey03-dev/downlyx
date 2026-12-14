@@ -190,13 +190,22 @@ export function createUserDataRouter(options?: UserDataRouterOptions) {
       const preferences = body.preferences === undefined
         ? undefined
         : sanitizeUserPreferences(body.preferences);
+      const photoURL = typeof body.photoURL === 'string'
+        ? body.photoURL.trim().slice(0, 2048)
+        : undefined;
+      if (photoURL) {
+        try {
+          if (new URL(photoURL).protocol !== 'https:') throw new Error('Invalid photo URL');
+        } catch {
+          res.status(400).json({ error: 'Profile photo URL must use HTTPS.' });
+          return;
+        }
+      }
       const fields: JsonObject = {
         ...(typeof body.displayName === 'string'
           ? { displayName: body.displayName.slice(0, 100) }
           : {}),
-        ...(typeof body.photoURL === 'string'
-          ? { photoURL: body.photoURL.slice(0, 2048) }
-          : {}),
+        ...(photoURL !== undefined ? { photoURL } : {}),
         ...(preferences ? { preferences } : {}),
       };
       const profile = await upsertUserProfile(
