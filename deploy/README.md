@@ -37,7 +37,7 @@ Required server-side configuration:
    Firebase authorized domains.
 3. Enable Firebase Authentication and verify the email/password or OAuth
    providers used by the application.
-4. Configure the host health check to use `/api/ready`; `/api/health` is a liveness-only endpoint. The API readiness check verifies the active user-data storage dependencies. Provide Firebase Admin credentials through the deployment's secret manager.
+4. Configure the host health check to use `/api/ready`; `/api/health` is a liveness-only endpoint. The API readiness check verifies the active user-data storage dependencies. Provide Firebase Admin credentials through the deployment's secret manager using `FIREBASE_SERVICE_ACCOUNT_JSON` (the full service-account JSON as one secret value). Its `project_id` must match `FIREBASE_PROJECT_ID`. Never commit the JSON or expose it to the Vite frontend.
    They are still needed for Firebase Auth Admin operations and the temporary
    Firestore migration/cleanup path. Never commit service-account JSON.
 5. Set `DOWNLYX_DATA_STORE=firestore` until the resumable migration has been
