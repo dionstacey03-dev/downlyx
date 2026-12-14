@@ -12,6 +12,8 @@ describe('Firebase multi-database configuration', () => {
   };
   const storeSource = fs.readFileSync(path.resolve(process.cwd(), 'server/storage/userDataStore.ts'), 'utf8');
   const adminSource = fs.readFileSync(path.resolve(process.cwd(), 'server/security/firebaseAdmin.ts'), 'utf8');
+  const clientFirebaseSource = fs.readFileSync(path.resolve(process.cwd(), 'src/firebase.ts'), 'utf8');
+  const clientStoreSource = fs.readFileSync(path.resolve(process.cwd(), 'src/services/userFirestore.ts'), 'utf8');
 
   it('deploys the rules file to both the default and client-named Firestore databases', () => {
     assert.ok(Array.isArray(firebaseJson.firestore));
@@ -26,4 +28,10 @@ describe('Firebase multi-database configuration', () => {
     assert.match(storeSource, /getFirebaseAdminFirestore\(FIRESTORE_CLIENT_DATABASE_ID\)/);
     assert.match(storeSource, /recursiveDelete/);
   });
+  it('connects both Firebase SDKs to emulators only in development', () => {
+    assert.match(clientFirebaseSource, /import\.meta\.env\.DEV/);
+    assert.match(clientFirebaseSource, /connectFirestoreEmulator/);
+    assert.match(clientStoreSource, /isAuthEmulatorActive && !isFirestoreEmulatorActive/);
+  });
+
 });
