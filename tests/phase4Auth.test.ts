@@ -26,6 +26,7 @@ import {
   clearLocalRevocationWatermarksForTest,
   FirebaseTokenVerificationError,
   getFirebaseAdminApp,
+  markUserSessionRevoked,
   verifyFirebaseIdToken,
 } from '../server/security/firebaseAdmin.ts';
 import { MediaWorkerManager } from '../server/worker/mediaWorkerManager.ts';
@@ -148,6 +149,36 @@ describe('Phase 4: Firebase Authentication & User Isolation (Emulator Integratio
     connectAuthEmulator(clientAuth, emulator.url, { disableWarnings: true });
     return { clientApp, clientAuth };
   }
+
+  it('rejects refreshed ID tokens from a locally revoked authentication session', async () => {
+    const { clientApp, clientAuth } = createIsolatedClient('client-local-revocation-watermark');
+    let uid = '';
+    try {
+      const cred = await createUserWithEmailAndPassword(
+        clientAuth,
+        'local-revocation@example.com',
+        'LocalRevocationPassword123!'
+      );
+      uid = cred.user.uid;
+      await cred.user.getIdToken(true);
+
+      markUserSessionRevoked(uid, Date.now());
+      // Ensure the refreshed token has a newer iat while retaining the old auth_time.
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      const refreshedToken = await cred.user.getIdToken(true);
+
+      await assert.rejects(
+        () => verifyFirebaseIdToken(refreshedToken, { checkRevoked: false }),
+        (err: unknown) =>
+          err instanceof FirebaseTokenVerificationError &&
+          err.code === 'auth/id-token-revoked'
+      );
+    } finally {
+      if (uid) await getAdminAuth(getFirebaseAdminApp()).deleteUser(uid).catch(() => {});
+      clearLocalRevocationWatermarksForTest();
+      await deleteClientApp(clientApp);
+    }
+  });
 
   it('rejects unauthenticated requests, invalid tokens, and deprecated /api/session', async () => {
     const legacySession = await fetch(`${baseUrl}/api/session`, { method: 'POST' });
