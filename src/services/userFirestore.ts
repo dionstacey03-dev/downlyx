@@ -1,20 +1,3 @@
-import {
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  Timestamp,
-  updateDoc,
-  writeBatch,
-  type Unsubscribe,
-} from 'firebase/firestore';
 import type { User } from 'firebase/auth';
 import type {
   DownloadStatus,
@@ -23,17 +6,14 @@ import type {
   PlatformId,
   UserPreferences,
 } from '../types/media.ts';
+import { auth } from '../firebase.ts';
+import { apiUrl } from '../utils/api.ts';
 import {
   DEFAULT_PREFERENCES,
   normalizeQualityPreference,
 } from '../utils/platformDetector.ts';
-import {
-  db,
-  handleFirestoreError,
-  isAuthEmulatorActive,
-  isFirestoreEmulatorActive,
-  OperationType,
-} from '../firebase.ts';
+
+type Unsubscribe = () => void;
 
 export type ActivityAction =
   | 'auth_login'
@@ -79,13 +59,6 @@ const VALID_STATUSES = new Set<DownloadStatus>([
   'unsupported',
 ]);
 
-const TERMINAL_STATUSES = new Set<DownloadStatus>([
-  'completed',
-  'failed',
-  'permanently_failed',
-  'cancelled',
-]);
-
 const ALLOWED_FORMATS = new Set(['mp4', 'webm', 'mp3', 'm4a']);
 
 function sanitizeDocId(raw: string): string {
@@ -128,47 +101,125 @@ function sanitizeDisplayName(user: User, overrideName?: string): string {
 }
 
 function timestampToIso(value: unknown): string {
-  if (value instanceof Timestamp) {
-    return value.toDate().toISOString();
-  }
-  if (typeof value === 'string' && value.trim()) {
-    return value;
+  if (value instanceof Date) return value.toISOString();
+  if (typeof value === 'string' && value.trim()) return value;
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as { toDate?: unknown }).toDate === 'function'
+  ) {
+    try {
+      return (value as { toDate: () => Date }).toDate().toISOString();
+    } catch {
+      return new Date().toISOString();
+    }
   }
   return new Date().toISOString();
+}
+
+function getCurrentUser(uid?: string): User {
+  const user = auth.currentUser;
+  if (!user || (uid && user.uid !== uid)) {
+    throw new Error('You must be signed in to access your DOWNLYX data.');
+  }
+  return user;
+}
+
+async function apiRequest<T>(
+  user: User,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const token = await user.getIdToken();
+  const response = await fetch(apiUrl(path), {
+    ...init,
+    cache: 'no-store',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${token}`,
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...init.headers,
+    },
+  });
+
+  const payload = await response.json().catch(() => ({})) as {
+    error?: string;
+  } & Record<string, unknown>;
+
+  if (!response.ok) {
+    throw new Error(
+      typeof payload.error === 'string'
+        ? payload.error
+        : 'The user data request could not be completed.'
+    );
+  }
+  return payload as T;
+}
+
+function normalizeProfile(
+  value: Partial<UserProfileDoc> | null | undefined,
+  uid: string
+): UserProfileDoc | null {
+  if (!value) return null;
+  return {
+    uid,
+    displayName: String(value.displayName || 'DOWNLYX User'),
+    email: String(value.email || ''),
+    photoURL: String(value.photoURL || ''),
+    preferences: sanitizePreferences(value.preferences ?? DEFAULT_PREFERENCES),
+    createdAt: value.createdAt,
+    updatedAt: value.updatedAt,
+  };
+}
+
+function normalizeDownload(value: Record<string, unknown>): HistoryItem {
+  const rawPlatform = String(value.platform || 'unsupported') as PlatformId;
+  const rawStatus = String(value.status || 'analyzed') as DownloadStatus;
+  const id = String(value.id || value.jobId || '');
+  return {
+    id,
+    jobId: String(value.jobId || id),
+    url: String(value.url || ''),
+    platform: VALID_PLATFORMS.has(rawPlatform) ? rawPlatform : 'unsupported',
+    platformName: String(value.platformName || 'Source'),
+    mediaType: String(value.mediaType || 'Unknown') as MediaTypeLabel,
+    fileType: String(value.format || value.fileType || 'Unverified'),
+    qualityPreference: String(value.qualityPreference || 'Best Available'),
+    status: VALID_STATUSES.has(rawStatus) ? rawStatus : 'analyzed',
+    resourceId: value.resourceId ? String(value.resourceId) : null,
+    createdAt: timestampToIso(value.createdAt),
+    note: String(value.note || ''),
+    sizeBytes:
+      typeof value.fileSize === 'number' && value.fileSize >= 0
+        ? value.fileSize
+        : typeof value.sizeBytes === 'number' && value.sizeBytes >= 0
+          ? value.sizeBytes
+          : undefined,
+    downloadUrl: typeof value.downloadUrl === 'string' ? value.downloadUrl : undefined,
+    expiresAt: typeof value.expiresAt === 'string' ? value.expiresAt : undefined,
+    retryCount: typeof value.retryCount === 'number' ? value.retryCount : undefined,
+    maxRetries: typeof value.maxRetries === 'number' ? value.maxRetries : undefined,
+  };
+}
+
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
 }
 
 export async function ensureUserProfile(
   user: User,
   fallbackPreferences: UserPreferences = DEFAULT_PREFERENCES
 ): Promise<void> {
-  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
-  const profilePath = `users/${user.uid}`;
-  const ref = doc(db, 'users', user.uid);
-
-  let snap;
-  try {
-    snap = await getDoc(ref);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, profilePath);
-  }
-
-  if (snap.exists()) return;
-
-  const payload = {
-    uid: user.uid,
-    displayName: sanitizeDisplayName(user),
-    email: (user.email || '').slice(0, 254),
-    photoURL: (user.photoURL || '').slice(0, 1024),
-    preferences: sanitizePreferences(fallbackPreferences),
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
-    await setDoc(ref, payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, profilePath);
-  }
+  if (!user.emailVerified) return;
+  await apiRequest(user, '/api/user/profile', {
+    method: 'PUT',
+    body: JSON.stringify({
+      displayName: sanitizeDisplayName(user),
+      photoURL: (user.photoURL || '').slice(0, 2048),
+      preferences: sanitizePreferences(fallbackPreferences),
+    }),
+  });
 }
 
 export function subscribeUserProfile(
@@ -176,36 +227,35 @@ export function subscribeUserProfile(
   onProfile: (profile: UserProfileDoc | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) {
-    return () => {};
-  }
-  const profilePath = `users/${uid}`;
-  return onSnapshot(
-    doc(db, 'users', uid),
-    (snapshot) => {
-      if (!snapshot.exists()) {
-        onProfile(null);
-        return;
-      }
-      const data = snapshot.data() as Partial<UserProfileDoc>;
-      onProfile({
-        uid: String(data.uid || uid),
-        displayName: String(data.displayName || 'DOWNLYX User'),
-        email: String(data.email || ''),
-        photoURL: String(data.photoURL || ''),
-        preferences: sanitizePreferences(data.preferences ?? DEFAULT_PREFERENCES),
-        createdAt: data.createdAt,
-        updatedAt: data.updatedAt,
-      });
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.GET, profilePath);
-      } catch (wrapped) {
-        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+  let active = true;
+  let inFlight = false;
+  let reportedError = false;
+
+  const load = async () => {
+    if (!active || inFlight) return;
+    inFlight = true;
+    try {
+      const user = getCurrentUser(uid);
+      const response = await apiRequest<{ profile: UserProfileDoc | null }>(
+        user,
+        '/api/user/profile'
+      );
+      if (active) onProfile(normalizeProfile(response.profile, uid));
+      reportedError = false;
+    } catch (error) {
+      if (active && !reportedError) onError?.(asError(error));
+      reportedError = true;
+    } finally {
+      inFlight = false;
     }
-  );
+  };
+
+  void load();
+  const timer = setInterval(() => void load(), 30_000);
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
 }
 
 export async function updateUserProfileRecord(params: {
@@ -213,26 +263,18 @@ export async function updateUserProfileRecord(params: {
   preferences?: UserPreferences;
   displayName?: string;
 }): Promise<void> {
-  if (!params.user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
-  const profilePath = `users/${params.user.uid}`;
-  const ref = doc(db, 'users', params.user.uid);
-
-  const updates: Record<string, unknown> = {
-    updatedAt: serverTimestamp(),
-  };
-  if (params.preferences) {
-    updates.preferences = sanitizePreferences(params.preferences);
-  }
-  if (params.displayName !== undefined) {
-    updates.displayName = sanitizeDisplayName(params.user, params.displayName);
-    updates.photoURL = (params.user.photoURL || '').slice(0, 1024);
-  }
-
-  try {
-    await updateDoc(ref, updates);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, profilePath);
-  }
+  if (!params.user.emailVerified) return;
+  await apiRequest(params.user, '/api/user/profile', {
+    method: 'PUT',
+    body: JSON.stringify({
+      ...(params.preferences
+        ? { preferences: sanitizePreferences(params.preferences) }
+        : {}),
+      ...(params.displayName !== undefined
+        ? { displayName: sanitizeDisplayName(params.user, params.displayName) }
+        : {}),
+    }),
+  });
 }
 
 export function subscribeUserDownloads(
@@ -240,176 +282,87 @@ export function subscribeUserDownloads(
   onItems: (items: HistoryItem[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) {
-    return () => {};
-  }
-  const colPath = `users/${uid}/downloads`;
-  const q = query(
-    collection(db, 'users', uid, 'downloads'),
-    orderBy('createdAt', 'desc'),
-    limit(100)
-  );
+  let active = true;
+  let inFlight = false;
+  let reportedError = false;
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const items: HistoryItem[] = snapshot.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        const rawPlatform = String(data.platform || 'unsupported') as PlatformId;
-        const rawStatus = String(data.status || 'analyzed') as DownloadStatus;
-        return {
-          id: d.id,
-          jobId: d.id,
-          url: String(data.url || ''),
-          platform: VALID_PLATFORMS.has(rawPlatform) ? rawPlatform : 'unsupported',
-          platformName: String(data.platformName || 'Source'),
-          mediaType: String(data.mediaType || 'Unknown') as MediaTypeLabel,
-          fileType: String(data.format || 'Unverified'),
-          qualityPreference: String(data.qualityPreference || 'Best Available'),
-          status: VALID_STATUSES.has(rawStatus) ? rawStatus : 'analyzed',
-          resourceId: data.resourceId ? String(data.resourceId) : null,
-          createdAt: timestampToIso(data.createdAt),
-          note: String(data.note || ''),
-          sizeBytes:
-            typeof data.fileSize === 'number' && data.fileSize > 0
-              ? data.fileSize
-              : undefined,
-        };
-      });
-      onItems(items);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, colPath);
-      } catch (wrapped) {
-        onError?.(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
+  const load = async () => {
+    if (!active || inFlight) return;
+    inFlight = true;
+    try {
+      const user = getCurrentUser(uid);
+      const response = await apiRequest<{ downloads: Record<string, unknown>[] }>(
+        user,
+        '/api/user/downloads'
+      );
+      if (active) onItems(response.downloads.map(normalizeDownload));
+      reportedError = false;
+    } catch (error) {
+      if (active && !reportedError) onError?.(asError(error));
+      reportedError = true;
+    } finally {
+      inFlight = false;
     }
-  );
+  };
+
+  void load();
+  const timer = setInterval(() => void load(), 5_000);
+  return () => {
+    active = false;
+    clearInterval(timer);
+  };
 }
 
 export async function saveUserDownloadRecord(
   user: User,
   item: HistoryItem
 ): Promise<void> {
-  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
+  if (!user.emailVerified) return;
   const docId = sanitizeDocId(item.jobId || item.id);
-  const docPath = `users/${user.uid}/downloads/${docId}`;
-  const ref = doc(db, 'users', user.uid, 'downloads', docId);
-
-  const platform: PlatformId = VALID_PLATFORMS.has(item.platform)
-    ? item.platform
-    : 'unsupported';
-  const status: DownloadStatus = VALID_STATUSES.has(item.status)
-    ? item.status
-    : 'analyzed';
-
   const safeUrl = (item.url || '').trim().slice(0, 2048);
   if (safeUrl.length < 10) return;
 
-  const basePayload = {
-    ownerUid: user.uid,
-    url: safeUrl,
-    platform,
-    platformName: (item.platformName || 'Source').slice(0, 60),
-    mediaType: (item.mediaType || 'Unknown').slice(0, 40),
-    format: (item.fileType || 'Unverified').slice(0, 32),
-    qualityPreference: (item.qualityPreference || 'Best Available').slice(0, 60),
-    status,
-    fileSize:
-      typeof item.sizeBytes === 'number' &&
-      Number.isFinite(item.sizeBytes) &&
-      item.sizeBytes >= 0
-        ? Math.min(Math.round(item.sizeBytes), 524_288_000)
-        : 0,
-    resourceId: (item.resourceId || '').slice(0, 256),
-    note: (item.note || '').slice(0, 500),
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
-    const existing = await getDoc(ref);
-    if (!existing.exists()) {
-      await setDoc(ref, {
-        ...basePayload,
-        createdAt: serverTimestamp(),
-      });
-      return;
-    }
-
-    const existingStatus = String(
-      (existing.data() as { status?: unknown }).status || ''
-    ) as DownloadStatus;
-    if (TERMINAL_STATUSES.has(existingStatus)) {
-      return;
-    }
-
-    await updateDoc(ref, {
-      status: basePayload.status,
-      format: basePayload.format,
-      fileSize: basePayload.fileSize,
-      note: basePayload.note,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, docPath);
-  }
+  await apiRequest(user, '/api/user/downloads', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: docId,
+      record: {
+        ...item,
+        id: docId,
+        format: (item.fileType || 'Unverified').slice(0, 32),
+        fileSize:
+          typeof item.sizeBytes === 'number' && Number.isFinite(item.sizeBytes)
+            ? Math.min(Math.max(0, Math.round(item.sizeBytes)), 524_288_000)
+            : 0,
+      },
+    }),
+  });
 }
 
 export async function deleteUserDownloadRecord(
   uid: string,
   downloadId: string
 ): Promise<void> {
-  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
-  const docId = sanitizeDocId(downloadId);
-  const docPath = `users/${uid}/downloads/${docId}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid, 'downloads', docId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, docPath);
-  }
+  await deleteUserDownloadRecordsBatch(uid, [downloadId]);
 }
 
 export async function deleteUserDownloadRecordsBatch(
   uid: string,
   downloadIds: string[]
 ): Promise<void> {
-  if ((isAuthEmulatorActive && !isFirestoreEmulatorActive) || downloadIds.length === 0) return;
-  const uniqueDocIds = Array.from(
-    new Set(downloadIds.map((id) => sanitizeDocId(id)).filter(Boolean))
-  );
-  if (uniqueDocIds.length === 0) return;
-
-  const colPath = `users/${uid}/downloads`;
-  try {
-    for (let i = 0; i < uniqueDocIds.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const docId of uniqueDocIds.slice(i, i + 400)) {
-        batch.delete(doc(db, 'users', uid, 'downloads', docId));
-      }
-      await batch.commit();
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, colPath);
+  const user = getCurrentUser(uid);
+  const ids = Array.from(new Set(downloadIds.map(sanitizeDocId)));
+  for (let index = 0; index < ids.length; index += 450) {
+    await apiRequest(user, '/api/user/downloads/batch', {
+      method: 'DELETE',
+      body: JSON.stringify({ ids: ids.slice(index, index + 450) }),
+    });
   }
 }
 
 export async function clearAllUserDownloads(uid: string): Promise<void> {
-  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
-  const colPath = `users/${uid}/downloads`;
-  try {
-    const snap = await getDocs(collection(db, 'users', uid, 'downloads'));
-    const docs = snap.docs;
-    for (let i = 0; i < docs.length; i += 400) {
-      const batch = writeBatch(db);
-      for (const d of docs.slice(i, i + 400)) {
-        batch.delete(d.ref);
-      }
-      await batch.commit();
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, colPath);
-  }
+  const user = getCurrentUser(uid);
+  await apiRequest(user, '/api/user/downloads', { method: 'DELETE' });
 }
 
 export async function logUserActivity(
@@ -417,57 +370,21 @@ export async function logUserActivity(
   action: ActivityAction,
   metadata: Record<string, string | number | boolean> = {}
 ): Promise<void> {
-  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
-  const activityId = sanitizeDocId(
-    `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
-  );
-  const docPath = `users/${user.uid}/activity/${activityId}`;
-
+  if (!user.emailVerified) return;
   const boundedMeta: Record<string, string | number | boolean> = {};
-  for (const [k, v] of Object.entries(metadata).slice(0, 10)) {
-    const key = k.slice(0, 40);
-    if (typeof v === 'string') boundedMeta[key] = v.slice(0, 200);
-    else if (typeof v === 'number' && Number.isFinite(v)) boundedMeta[key] = v;
-    else if (typeof v === 'boolean') boundedMeta[key] = v;
+  for (const [key, value] of Object.entries(metadata).slice(0, 10)) {
+    const boundedKey = key.slice(0, 40);
+    if (typeof value === 'string') boundedMeta[boundedKey] = value.slice(0, 200);
+    else if (typeof value === 'number' && Number.isFinite(value)) boundedMeta[boundedKey] = value;
+    else if (typeof value === 'boolean') boundedMeta[boundedKey] = value;
   }
-
-  try {
-    await setDoc(doc(db, 'users', user.uid, 'activity', activityId), {
-      ownerUid: user.uid,
-      action,
-      timestamp: serverTimestamp(),
-      metadata: boundedMeta,
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, docPath);
-  }
+  await apiRequest(user, '/api/user/activity', {
+    method: 'POST',
+    body: JSON.stringify({ action, metadata: boundedMeta }),
+  });
 }
 
 export async function deleteAllUserFirestoreData(uid: string): Promise<void> {
-  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
-  const deleteSubcollection = async (sub: 'downloads' | 'activity') => {
-    const path = `users/${uid}/${sub}`;
-    try {
-      const snap = await getDocs(collection(db, 'users', uid, sub));
-      for (let i = 0; i < snap.docs.length; i += 400) {
-        const batch = writeBatch(db);
-        for (const d of snap.docs.slice(i, i + 400)) {
-          batch.delete(d.ref);
-        }
-        await batch.commit();
-      }
-    } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
-    }
-  };
-
-  await deleteSubcollection('downloads');
-  await deleteSubcollection('activity');
-
-  const profilePath = `users/${uid}`;
-  try {
-    await deleteDoc(doc(db, 'users', uid));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, profilePath);
-  }
+  const user = getCurrentUser(uid);
+  await apiRequest(user, '/api/user/data', { method: 'DELETE' });
 }
