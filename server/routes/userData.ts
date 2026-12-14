@@ -1,5 +1,5 @@
 import express from 'express';
-import type { Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import {
   createFirebaseAuthMiddleware,
   requireRecentAuthentication,
@@ -157,7 +157,7 @@ export function createUserDataRouter(options?: UserDataRouterOptions) {
   const router = express.Router();
   const requireAuth = createFirebaseAuthMiddleware(options?.tokenVerifier);
   const enforceVerifiedEmail = options?.requireEmailVerification === false
-    ? (_req: FirebaseAuthRequest, _res: Response, next: express.NextFunction) => next()
+    ? (_req: FirebaseAuthRequest, _res: Response, next: NextFunction) => next()
     : requireVerifiedEmail;
   const readLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 300 });
   const writeLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
