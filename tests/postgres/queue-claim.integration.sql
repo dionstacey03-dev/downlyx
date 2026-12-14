@@ -30,7 +30,7 @@ BEGIN
   END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
-  -- Exhausted queued jobs and cancellation-requested jobs are not claimable.
+  -- Exhausted queued jobs fail; cancellation requests finalize when no worker owns a live lease.
   v_job_id := gen_random_uuid();
   INSERT INTO public.downlyx_download_jobs
     (job_id, owner_id, status, request, attempts, max_attempts)
@@ -39,8 +39,8 @@ BEGIN
   SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
   IF FOUND THEN RAISE EXCEPTION 'claim function returned an exhausted queued job'; END IF;
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
-  IF v_job.status <> 'queued' OR v_job.attempts <> 3 THEN
-    RAISE EXCEPTION 'exhausted queued job was mutated unexpectedly';
+  IF v_job.status <> 'failed' OR v_job.error_code <> 'worker_attempts_exhausted' OR v_job.attempts <> 3 THEN
+    RAISE EXCEPTION 'exhausted queued job was not marked failed';
   END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
@@ -52,8 +52,42 @@ BEGIN
   SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
   IF FOUND THEN RAISE EXCEPTION 'claim function returned a cancellation-requested job'; END IF;
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
-  IF v_job.status <> 'queued' OR v_job.attempts <> 0 THEN
-    RAISE EXCEPTION 'cancellation-requested job was mutated unexpectedly';
+  IF v_job.status <> 'cancelled' OR v_job.attempts <> 0 OR v_job.worker_id IS NOT NULL THEN
+    RAISE EXCEPTION 'queued cancellation request was not finalized';
+  END IF;
+  DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+
+  -- A live worker keeps ownership while it handles a cancellation request.
+  v_job_id := gen_random_uuid();
+  INSERT INTO public.downlyx_download_jobs
+    (job_id, owner_id, status, request, worker_id, lease_expires_at, attempts, cancel_requested_at)
+  VALUES (
+    v_job_id, 'qa-owner', 'processing',
+    '{"url":"https://cdn.example.test/cancel-active.mp4"}',
+    'active-worker', now() + interval '1 hour', 1, now()
+  );
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
+  IF FOUND THEN RAISE EXCEPTION 'claim function returned a live cancellation-requested job'; END IF;
+  SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+  IF v_job.status <> 'processing' OR v_job.worker_id <> 'active-worker' THEN
+    RAISE EXCEPTION 'live cancellation request stole an active worker lease';
+  END IF;
+  DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+
+  -- If the worker dies after cancellation, an expired lease is finalized as cancelled.
+  v_job_id := gen_random_uuid();
+  INSERT INTO public.downlyx_download_jobs
+    (job_id, owner_id, status, request, worker_id, lease_expires_at, attempts, cancel_requested_at)
+  VALUES (
+    v_job_id, 'qa-owner', 'processing',
+    '{"url":"https://cdn.example.test/cancel-expired.mp4"}',
+    'dead-worker', now() - interval '1 second', 1, now()
+  );
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
+  IF FOUND THEN RAISE EXCEPTION 'claim function returned an expired cancellation-requested job'; END IF;
+  SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+  IF v_job.status <> 'cancelled' OR v_job.worker_id IS NOT NULL OR v_job.lease_expires_at IS NOT NULL THEN
+    RAISE EXCEPTION 'expired cancellation request was not finalized';
   END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
@@ -73,7 +107,7 @@ BEGIN
     (job_id, owner_id, status, request)
   VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/d.mp4"}');
 
-  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 901);
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 900);
   IF NOT FOUND OR v_job.job_id <> v_job_id THEN
     RAISE EXCEPTION 'valid worker did not claim the eligible job';
   END IF;
