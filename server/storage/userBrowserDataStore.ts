@@ -158,6 +158,10 @@ export async function upsertUserDownload(
     .collection('downloads')
     .doc(downloadId);
   const existing = await ref.get();
+  const existingStatus = String(existing.data()?.status ?? '');
+  if (['completed', 'failed', 'permanently_failed', 'cancelled'].includes(existingStatus)) {
+    return;
+  }
   await ref.set(
     {
       ...normalized,
