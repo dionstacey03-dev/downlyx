@@ -95,11 +95,11 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
   const jobId = typeof value.jobId === 'string' ? value.jobId.slice(0, 128) : undefined;
   const downloadUrl = typeof value.downloadUrl === 'string' ? value.downloadUrl.slice(0, 2048) : undefined;
   const expiresAt = typeof value.expiresAt === 'string' ? value.expiresAt.slice(0, 64) : undefined;
-  const retryCount = Number.isSafeInteger(value.retryCount) && Number(value.retryCount) >= 0
-    ? Math.min(Number(value.retryCount), 10)
+  const retryCount = typeof value.retryCount === 'number' && Number.isSafeInteger(value.retryCount) && value.retryCount >= 0
+    ? Math.min(value.retryCount, 10)
     : undefined;
-  const maxRetries = Number.isSafeInteger(value.maxRetries) && Number(value.maxRetries) >= 0
-    ? Math.min(Number(value.maxRetries), 10)
+  const maxRetries = typeof value.maxRetries === 'number' && Number.isSafeInteger(value.maxRetries) && value.maxRetries >= 0
+    ? Math.min(value.maxRetries, 10)
     : undefined;
   const sizeBytes = typeof value.sizeBytes === 'number' && Number.isSafeInteger(value.sizeBytes) && value.sizeBytes >= 0
     ? Math.min(value.sizeBytes, 524_288_000)
