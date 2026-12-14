@@ -352,10 +352,10 @@ export async function deleteUserDownloadRecordsBatch(
 ): Promise<void> {
   const user = getCurrentUser(uid);
   const ids = Array.from(new Set(downloadIds.map(sanitizeDocId)));
-  for (let index = 0; index < ids.length; index += 450) {
+  for (let index = 0; index < ids.length; index += 100) {
     await apiRequest(user, '/api/user/downloads/batch', {
       method: 'DELETE',
-      body: JSON.stringify({ ids: ids.slice(index, index + 450) }),
+      body: JSON.stringify({ ids: ids.slice(index, index + 100) }),
     });
   }
 }
