@@ -5,6 +5,7 @@ import {
   requireRecentAuthentication,
   requireVerifiedEmail,
   type FirebaseAuthRequest,
+  type TokenVerifierFn,
 } from '../security/firebaseAdmin.ts';
 import { createRateLimiter } from '../security/urlSecurity.ts';
 import { DEFAULT_PREFERENCES, normalizeQualityPreference } from '../../src/utils/platformDetector.ts';
@@ -147,9 +148,17 @@ function asyncHandler(
   };
 }
 
-export function createUserDataRouter() {
+export interface UserDataRouterOptions {
+  tokenVerifier?: TokenVerifierFn;
+  requireEmailVerification?: boolean;
+}
+
+export function createUserDataRouter(options?: UserDataRouterOptions) {
   const router = express.Router();
-  const requireAuth = createFirebaseAuthMiddleware();
+  const requireAuth = createFirebaseAuthMiddleware(options?.tokenVerifier);
+  const enforceVerifiedEmail = options?.requireEmailVerification === false
+    ? (_req: FirebaseAuthRequest, _res: Response, next: express.NextFunction) => next()
+    : requireVerifiedEmail;
   const readLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 300 });
   const writeLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
 
@@ -158,7 +167,7 @@ export function createUserDataRouter() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     next();
   });
-  router.use(requireAuth, requireVerifiedEmail);
+  router.use(requireAuth, enforceVerifiedEmail);
 
   router.get(
     '/user/profile',
