@@ -4,6 +4,13 @@ import {
   FIRESTORE_CLIENT_DATABASE_ID,
   getFirebaseAdminFirestore,
 } from '../security/firebaseAdmin.ts';
+import {
+  deletePostgresUserData,
+  getPostgresUserHistory,
+  getPostgresUserPreferences,
+  setPostgresUserPreferences,
+  updatePostgresUserHistory,
+} from './postgresUserDataStore.ts';
 
 interface StoredUserData {
   history?: HistoryItem[];
@@ -13,6 +20,10 @@ interface StoredUserData {
 // Test-only adapter keeps auth-emulator integration tests hermetic. Production
 // always uses Firestore; no in-memory fallback is permitted in deployed mode.
 const testData = new Map<string, StoredUserData>();
+
+function usePostgresDataStore(): boolean {
+  return process.env.DOWNLYX_DATA_STORE?.trim().toLowerCase() === 'postgres';
+}
 
 function userDocument(uid: string) {
   if (!uid || uid.length > 256) throw new Error('Invalid user identifier.');
@@ -39,6 +50,7 @@ function readPreferences(data?: StoredUserData): UserPreferences {
 
 export async function getUserHistory(uid: string): Promise<HistoryItem[]> {
   if (process.env.NODE_ENV === 'test') return readHistory(testData.get(uid));
+  if (usePostgresDataStore()) return getPostgresUserHistory(uid);
   const snapshot = await userDocument(uid).get();
   return readHistory(snapshot.data() as StoredUserData | undefined);
 }
@@ -53,6 +65,7 @@ export async function updateUserHistory<T>(
     testData.set(uid, { ...current, history: updated.history.slice(0, 100) });
     return updated.result;
   }
+  if (usePostgresDataStore()) return updatePostgresUserHistory(uid, updater);
   const ref = userDocument(uid);
   return getFirebaseAdminFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
@@ -69,6 +82,7 @@ export async function updateUserHistory<T>(
 
 export async function getUserPreferences(uid: string): Promise<UserPreferences> {
   if (process.env.NODE_ENV === 'test') return readPreferences(testData.get(uid));
+  if (usePostgresDataStore()) return getPostgresUserPreferences(uid);
   const snapshot = await userDocument(uid).get();
   return readPreferences(snapshot.data() as StoredUserData | undefined);
 }
@@ -82,17 +96,14 @@ export async function setUserPreferences(
     testData.set(uid, { ...current, preferences });
     return;
   }
+  if (usePostgresDataStore()) return setPostgresUserPreferences(uid, preferences);
   await userDocument(uid).set(
     { preferences: withoutUndefined(preferences) },
     { merge: true }
   );
 }
 
-export async function deleteUserData(uid: string): Promise<void> {
-  if (process.env.NODE_ENV === 'test') {
-    testData.delete(uid);
-    return;
-  }
+async function deleteFirestoreUserData(uid: string): Promise<void> {
   const backendFirestore = getFirebaseAdminFirestore();
   const clientFirestore = getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
   await Promise.all([
@@ -103,4 +114,18 @@ export async function deleteUserData(uid: string): Promise<void> {
     backendFirestore.recursiveDelete(backendFirestore.collection('users').doc(uid)),
     clientFirestore.recursiveDelete(clientFirestore.collection('users').doc(uid)),
   ]);
+}
+
+export async function deleteUserData(uid: string): Promise<void> {
+  if (process.env.NODE_ENV === 'test') {
+    testData.delete(uid);
+    return;
+  }
+  if (usePostgresDataStore()) {
+    await deletePostgresUserData(uid);
+    // Keep deletion idempotent across both stores during the migration window.
+    await deleteFirestoreUserData(uid);
+    return;
+  }
+  await deleteFirestoreUserData(uid);
 }
