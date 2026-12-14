@@ -55,8 +55,11 @@ connection string in the API runtime or in a VITE_* variable.
 
 1. Implement and test a Postgres-backed user-data adapter with transactional
    history updates and account deletion.
-2. Add a one-time, resumable Firestore-to-Postgres migration that uses stable
-   Firebase UIDs, preserves preferences/history, and reports counts/checksums.
+2. Add a one-time, resumable migration from both Firestore databases: the
+   default database's `downlyxUserData` history/preferences and the named
+   database's `users/{uid}` profile, downloads, and activity subcollections.
+   Use stable Firebase UIDs, reconcile duplicate history entries, preserve
+   preferences/profile data, and report counts/checksums for each source.
 3. Implement durable job persistence in the API and a separate queue-consuming
    worker. The worker must claim jobs through the database function, renew
    leases, observe cancellation, and persist terminal results.
