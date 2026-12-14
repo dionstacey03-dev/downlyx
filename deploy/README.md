@@ -100,7 +100,7 @@ data during the first cutover.
 
 ## Remaining production blockers
 
-1. Implement and verify the resumable migration from both Firestore databases.
+1. Run and reconcile the resumable Firestore-to-Neon migration script against a Neon QA branch before production.
 2. Replace the in-memory media job map with durable PostgreSQL job state in the
    API.
 3. Run a separate worker service that atomically claims jobs, renews leases,
