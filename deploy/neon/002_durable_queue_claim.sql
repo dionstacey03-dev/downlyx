@@ -45,10 +45,12 @@ LANGUAGE plpgsql
 SECURITY INVOKER
 SET search_path = pg_catalog, public
 AS $function$
+DECLARE
+  v_worker_id TEXT := pg_catalog.btrim(p_worker_id);
 BEGIN
-  IF p_worker_id IS NULL
-     OR btrim(p_worker_id) = ''
-     OR length(p_worker_id) > 128 THEN
+  IF v_worker_id IS NULL
+     OR v_worker_id = ''
+     OR pg_catalog.char_length(v_worker_id) > 128 THEN
     RAISE EXCEPTION 'A non-empty worker ID of at most 128 characters is required.'
       USING ERRCODE = '22023';
   END IF;
