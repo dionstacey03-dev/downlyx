@@ -77,7 +77,7 @@ export async function ensureAuthEmulator(
     logs += d.toString();
   });
 
-  const deadline = Date.now() + 35_000;
+  const deadline = Date.now() + 60_000;
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       throw new Error(
