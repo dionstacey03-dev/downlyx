@@ -143,7 +143,7 @@ export async function setPostgresUserProfile(
   const normalized = asPayload(profile);
   await sql`
     INSERT INTO public.downlyx_user_profiles (user_id, profile)
-    VALUES (${uid}, ${normalized})
+    VALUES (${uid}, ${sql.json(normalized)})
     ON CONFLICT (user_id)
     DO UPDATE SET profile = EXCLUDED.profile, updated_at = now()
   `;
@@ -177,7 +177,7 @@ export async function upsertPostgresUserDownload(
     INSERT INTO public.downlyx_user_download_history AS current_download
       (owner_id, download_id, payload, created_at, updated_at)
     VALUES (
-      ${uid}, ${downloadId}, ${normalized},
+      ${uid}, ${downloadId}, ${sql.json(normalized)},
       ${createdAt}, ${updatedAt}
     )
     ON CONFLICT (owner_id, download_id)
@@ -238,7 +238,7 @@ export async function appendPostgresUserActivity(
     INSERT INTO public.downlyx_user_activity
       (owner_id, activity_id, payload, created_at)
     VALUES (
-      ${uid}, ${activityId}, ${normalized}, ${createdAt}
+      ${uid}, ${activityId}, ${sql.json(normalized)}, ${createdAt}
     )
     ON CONFLICT (owner_id, activity_id) DO NOTHING
   `;
