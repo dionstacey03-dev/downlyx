@@ -146,6 +146,7 @@ export async function upsertUserDownload(
     ...asPayload(payload),
     id: downloadId,
     ownerUid: uid,
+    updatedAt: new Date().toISOString(),
   };
   if (usePostgresDataStore()) {
     await upsertPostgresUserDownload(uid, downloadId, normalized);
@@ -158,20 +159,26 @@ export async function upsertUserDownload(
     .collection('downloads')
     .doc(downloadId);
   const existing = await ref.get();
+  if (!existing.exists) {
+    await ref.set({
+      ...normalized,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return;
+  }
+
   const existingStatus = String(existing.data()?.status ?? '');
   if (['completed', 'failed', 'permanently_failed', 'cancelled'].includes(existingStatus)) {
     return;
   }
-  await ref.set(
-    {
-      ...normalized,
-      id: downloadId,
-      ownerUid: uid,
-      createdAt: existing.data()?.createdAt ?? FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    },
-    { merge: true }
-  );
+  await ref.update({
+    status: normalized.status,
+    format: normalized.format,
+    fileSize: normalized.fileSize,
+    note: normalized.note,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
 }
 
 export async function deleteUserDownloads(
