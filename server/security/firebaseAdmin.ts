@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
@@ -110,6 +110,37 @@ export function getFirebaseAdminApp(): App {
     return getApp();
   }
   const projectId = resolveFirebaseProjectId();
+  const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (rawServiceAccount) {
+    let serviceAccount: {
+      project_id?: string;
+      client_email?: string;
+      private_key?: string;
+    };
+    try {
+      serviceAccount = JSON.parse(rawServiceAccount) as typeof serviceAccount;
+    } catch {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid service-account JSON.');
+    }
+    if (
+      !serviceAccount.project_id ||
+      !serviceAccount.client_email ||
+      !serviceAccount.private_key ||
+      serviceAccount.project_id !== projectId
+    ) {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is incomplete or belongs to a different Firebase project.');
+    }
+    return initializeApp({
+      credential: cert({
+        projectId: serviceAccount.project_id,
+        clientEmail: serviceAccount.client_email,
+        privateKey: serviceAccount.private_key.replace(/\\n/g, '\n'),
+      }),
+      projectId,
+    });
+  }
+  // Google-hosted runtimes may provide Application Default Credentials.
+  // Render deployments should use FIREBASE_SERVICE_ACCOUNT_JSON instead.
   return initializeApp({ projectId });
 }
 
