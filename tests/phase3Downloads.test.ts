@@ -769,6 +769,57 @@ describe('DOWNLYX Phase 3: Secure Media Download Engine', () => {
     }
   });
 
+  it('removes completed jobs from the API list when the user deletes them', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'downlyx-t11-delete-'));
+    try {
+      await withPhase3ApiServer(
+        {
+          tempDir,
+          fileTtlMs: 5_000,
+          customStreamOpener: async () =>
+            createMockIncomingMessage({
+              statusCode: 200,
+              headers: {
+                'content-type': 'video/mp4',
+                'content-length': String(sampleMp4Buffer.length),
+              },
+              chunks: [sampleMp4Buffer],
+            }),
+        },
+        async (baseUrl, manager) => {
+          const token = makeTestFirebaseToken('uid-delete-completed');
+          const startRes = await fetch(`${baseUrl}/api/downloads`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              url: 'https://cdn.example.com/media/delete-completed.mp4',
+              targetFormat: 'MP4',
+              userConfirmedPermission: true,
+            }),
+          });
+          assert.equal(startRes.status, 202);
+          const { job } = (await startRes.json()) as { job: DownloadJob };
+          const done = await pollJobUntilDone(baseUrl, job.id, token);
+          assert.equal(done.status, 'completed');
+
+          const deleteRes = await fetch(`${baseUrl}/api/downloads/${job.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          assert.equal(deleteRes.status, 200);
+          assert.equal(manager.listJobsForOwner('uid-delete-completed').length, 0);
+          assert.equal(manager.getJobForOwner(job.id, 'uid-delete-completed').ok, false);
+          assert.equal(fs.readdirSync(tempDir).length, 0);
+        }
+      );
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('cleans up expired temporary download files via TTL sweeper', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'downlyx-t11-'));
     try {
