@@ -28,6 +28,10 @@ describe('Express 4 production routing', () => {
       const pageResponse = await fetch('http://127.0.0.1:' + address.port + '/downloads');
       assert.equal(pageResponse.status, 200);
       assert.equal(await pageResponse.text(), '<main>DOWNLYX</main>');
+
+      const missingAsset = await fetch('http://127.0.0.1:' + address.port + '/assets/missing.js');
+      assert.equal(missingAsset.status, 404);
+      assert.notEqual(await missingAsset.text(), '<main>DOWNLYX</main>');
     } finally {
       await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
       fs.rmSync(distDir, { recursive: true, force: true });
