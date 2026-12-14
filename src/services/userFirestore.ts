@@ -306,7 +306,7 @@ export function subscribeUserDownloads(
   };
 
   void load();
-  const timer = setInterval(() => void load(), 5_000);
+  const timer = setInterval(() => void load(), 15_000);
   return () => {
     active = false;
     clearInterval(timer);
