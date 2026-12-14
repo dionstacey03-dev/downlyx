@@ -155,12 +155,20 @@ export function createUserDataRouter() {
     writeLimiter,
     asyncHandler(async (req, res) => {
       const body = isRecord(req.body) ? req.body : {};
+      if (body.preferences !== undefined && !isRecord(body.preferences)) {
+        res.status(400).json({ error: 'Preferences must be an object.' });
+        return;
+      }
       const preferences = body.preferences === undefined
         ? undefined
         : sanitizeUserPreferences(body.preferences);
       const fields: JsonObject = {
-        displayName: typeof body.displayName === 'string' ? body.displayName.slice(0, 100) : '',
-        photoURL: typeof body.photoURL === 'string' ? body.photoURL.slice(0, 2048) : '',
+        ...(typeof body.displayName === 'string'
+          ? { displayName: body.displayName.slice(0, 100) }
+          : {}),
+        ...(typeof body.photoURL === 'string'
+          ? { photoURL: body.photoURL.slice(0, 2048) }
+          : {}),
         ...(preferences ? { preferences } : {}),
       };
       const profile = await upsertUserProfile(
