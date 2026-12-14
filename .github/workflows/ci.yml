@@ -64,6 +64,7 @@ jobs:
       - name: Verify PostgreSQL migrations and durable queue
         env:
           PGPASSWORD: postgres
+          DATABASE_URL: postgresql://downlyx_runtime:ci-only-runtime-password@127.0.0.1:5432/downlyx?sslmode=disable
         run: |
           psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
             -c "CREATE ROLE downlyx_runtime LOGIN PASSWORD 'ci-only-runtime-password';"
@@ -79,6 +80,7 @@ jobs:
             -f tests/postgres/queue-claim.integration.sql
           PGPASSWORD=ci-only-runtime-password psql -h 127.0.0.1 -U downlyx_runtime -d downlyx -v ON_ERROR_STOP=1 \
             -f tests/postgres/user-data.integration.sql
+          bun run test:postgres
 
       - name: Build
         run: bun run build
