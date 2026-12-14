@@ -6,8 +6,6 @@ import {
 } from 'firebase/auth';
 import {
   connectFirestoreEmulator,
-  doc,
-  getDocFromServer,
   getFirestore,
 } from 'firebase/firestore';
 import firebaseConfigJson from '../firebase-applet-config.json';
@@ -134,19 +132,6 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-async function testConnection() {
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      error.message.includes('the client is offline')
-    ) {
-      console.error('Please check your Firebase configuration.');
-    }
-  }
-}
-
-if (!isAuthEmulatorActive && !isFirestoreEmulatorActive && isFirebaseConfigured) {
-  void testConnection();
-}
+// Browser user data now goes through the authenticated API. The Firestore
+// client binding remains only for legacy local tooling and is not used by app
+// services; direct client access is denied by firestore.rules.
