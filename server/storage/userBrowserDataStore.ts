@@ -80,9 +80,9 @@ export async function upsertUserProfile(
   const profile: UserDataPayload = {
     ...(existing ?? {}),
     uid,
-    email: cleanString(verifiedEmail, 320, cleanString(existing?.email, 320)),
-    displayName: cleanString(fields.displayName, 100, cleanString(existing?.displayName, 100)),
-    photoURL: cleanString(fields.photoURL, 2048, cleanString(existing?.photoURL, 2048)),
+    email: cleanString(verifiedEmail, 320, cleanString(existing?.email, 320) ?? '') ?? '',
+    displayName: cleanString(fields.displayName, 100, cleanString(existing?.displayName, 100) ?? '') ?? '',
+    photoURL: cleanString(fields.photoURL, 2048, cleanString(existing?.photoURL, 2048) ?? '') ?? '',
     preferences: fields.preferences ?? existing?.preferences ?? DEFAULT_PREFERENCES,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
