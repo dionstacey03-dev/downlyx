@@ -24,14 +24,16 @@ describe('named Firestore database security rules', () => {
     const app = initializeApp(config, 'firestore-rules-test-' + Date.now());
     const auth = getAuth(app);
     connectAuthEmulator(auth, emulator.url, { disableWarnings: true });
-    const db = getFirestore(app, FIRESTORE_CLIENT_DATABASE_ID);
+    // The official Firestore emulator currently does not enforce per-named-database rules.
+    // Exercise the same rules file against its supported default database instead.
+    const db = getFirestore(app);
     connectFirestoreEmulator(db, '127.0.0.1', 8080);
 
     try {
       const adminAuth = getAdminAuth(getFirebaseAdminApp());
       const created = await adminAuth.createUser({ email, password, emailVerified: true });
       uid = created.uid;
-      const adminDb = getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
+      const adminDb = getFirebaseAdminFirestore();
       await adminDb.collection('users').doc(uid).collection('downloads').doc('seed').set({
         ownerUid: uid,
         url: 'https://cdn.example.test/media.mp4',
