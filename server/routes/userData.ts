@@ -73,7 +73,7 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
     : '';
   const note = typeof value.note === 'string' ? value.note.slice(0, 1000) : '';
   const fileSize = typeof value.fileSize === 'number' && Number.isSafeInteger(value.fileSize) && value.fileSize >= 0
-    ? value.fileSize
+    ? Math.min(value.fileSize, 524_288_000)
     : 0;
 
   if (!url || !platform || !platformName || !mediaType || !format || !qualityPreference || !status) {
@@ -87,11 +87,23 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
     return null;
   }
 
-  if (!['analyzed', 'queued', 'processing', 'verifying', 'completed', 'failed', 'cancelled'].includes(status)) {
+  if (!['analyzed', 'queued', 'processing', 'verifying', 'completed', 'failed', 'permanently_failed', 'cancelled', 'unsupported'].includes(status)) {
     return null;
   }
 
   const createdAt = typeof value.createdAt === 'string' ? value.createdAt.slice(0, 64) : undefined;
+  const jobId = typeof value.jobId === 'string' ? value.jobId.slice(0, 128) : undefined;
+  const downloadUrl = typeof value.downloadUrl === 'string' ? value.downloadUrl.slice(0, 2048) : undefined;
+  const expiresAt = typeof value.expiresAt === 'string' ? value.expiresAt.slice(0, 64) : undefined;
+  const retryCount = Number.isSafeInteger(value.retryCount) && Number(value.retryCount) >= 0
+    ? Math.min(Number(value.retryCount), 10)
+    : undefined;
+  const maxRetries = Number.isSafeInteger(value.maxRetries) && Number(value.maxRetries) >= 0
+    ? Math.min(Number(value.maxRetries), 10)
+    : undefined;
+  const sizeBytes = typeof value.sizeBytes === 'number' && Number.isSafeInteger(value.sizeBytes) && value.sizeBytes >= 0
+    ? Math.min(value.sizeBytes, 524_288_000)
+    : undefined;
 
   return {
     url,
@@ -105,6 +117,12 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
     resourceId,
     note,
     ...(createdAt ? { createdAt } : {}),
+    ...(jobId ? { jobId } : {}),
+    ...(downloadUrl ? { downloadUrl } : {}),
+    ...(expiresAt ? { expiresAt } : {}),
+    ...(retryCount !== undefined ? { retryCount } : {}),
+    ...(maxRetries !== undefined ? { maxRetries } : {}),
+    ...(sizeBytes !== undefined ? { sizeBytes } : {}),
   };
 }
 
