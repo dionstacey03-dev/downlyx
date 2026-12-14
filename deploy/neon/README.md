@@ -18,7 +18,7 @@ database cutover: the current API still uses Firebase Admin/Firestore in
 ## Database setup
 
 1. Create a Neon project/database in the Vercel Marketplace or Neon console.
-2. Apply `001_initial_schema.sql` using a migration/owner role.
+2. Apply `001_initial_schema.sql` and `002_durable_queue_claim.sql` using a migration/owner role. The second migration adds worker leases, retry metadata, queue indexes, and an atomic `SKIP LOCKED` claim function.
 3. Create a runtime role with only the required SELECT/INSERT/UPDATE/DELETE
    privileges on the DOWNLYX tables; do not use the owner credential in API
    runtime.
