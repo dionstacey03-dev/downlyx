@@ -283,7 +283,9 @@ async function main() {
   }
 
   const defaultDb = getFirebaseAdminFirestore();
-  const namedDb = getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
+  const namedDb = process.env.FIRESTORE_EMULATOR_HOST
+    ? getFirebaseAdminFirestore()
+    : getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
   const stats = createStats();
   const hashes = {
     history: createHash('sha256'),
