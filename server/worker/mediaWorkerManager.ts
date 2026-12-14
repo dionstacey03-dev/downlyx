@@ -514,8 +514,16 @@ export class MediaWorkerManager {
       }
     });
 
-    child.stdin.write(JSON.stringify(input));
-    child.stdin.end();
+    child.stdin.on('error', () => {
+      if (finished || attemptSettled) return;
+      attemptSettled = true;
+      killProcessGroup();
+      this.handleWorkerEvent(record, {
+        type: 'failed',
+        error: 'Worker input pipe failed.',
+      });
+    });
+    child.stdin.end(JSON.stringify(input));
   }
 
   public listJobsForOwner(ownerId: string): DownloadJob[] {
