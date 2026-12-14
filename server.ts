@@ -3,7 +3,8 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { mediaRouter } from './server/routes/media.ts';
+import { mediaRouter, shutdownMediaWorkers } from './server/routes/media.ts';
+import { closePostgres } from './server/storage/postgresClient.ts';
 import { createUserDataRouter } from './server/routes/userData.ts';
 import { registerApiNotFoundHandler, registerSpaFallback } from './server/httpRouting.ts';
 import { assertSessionSecretConfigured } from './server/security/sessionAuth.ts';
@@ -165,9 +166,44 @@ async function createServer() {
     registerSpaFallback(app, distDir);
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`DOWNLYX server listening on http://0.0.0.0:${port}`);
   });
+
+  let shutdownStarted = false;
+  const shutdown = (signal: string) => {
+    if (shutdownStarted) return;
+    shutdownStarted = true;
+    console.log(`DOWNLYX received ${signal}; beginning graceful shutdown.`);
+
+    const forceExit = setTimeout(() => {
+      console.error('DOWNLYX graceful shutdown timed out.');
+      process.exit(1);
+    }, 15_000);
+    forceExit.unref();
+
+    httpServer.close(async (error) => {
+      if (error) {
+        console.error('HTTP server shutdown failed:', error.name);
+        process.exitCode = 1;
+      }
+      try {
+        await shutdownMediaWorkers();
+        await closePostgres();
+      } catch (shutdownError) {
+        console.error(
+          'DOWNLYX dependency shutdown failed:',
+          shutdownError instanceof Error ? shutdownError.name : 'UnknownError'
+        );
+        process.exitCode = 1;
+      } finally {
+        clearTimeout(forceExit);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 createServer().catch((err) => {
