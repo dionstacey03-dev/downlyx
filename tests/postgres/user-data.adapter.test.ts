@@ -1,5 +1,6 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { closePostgres, getPostgres } from '../../server/storage/postgresClient.ts';
 import {
   deletePostgresUserData,
@@ -17,7 +18,7 @@ describe('PostgreSQL user data adapter', () => {
   it('persists history and preferences transactionally and purges all user data', {
     skip: !process.env.DATABASE_URL,
   }, async () => {
-    const uid = `pg-adapter-${crypto.randomUUID()}`;
+    const uid = `pg-adapter-${randomUUID()}`;
     const sql = getPostgres();
 
     const defaults = await getPostgresUserPreferences(uid);
