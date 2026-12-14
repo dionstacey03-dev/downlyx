@@ -47,7 +47,7 @@ export async function updatePostgresUserHistory<T>(
   assertUid(uid);
   const sql = getPostgres();
 
-  return sql.begin(async (tx) => {
+  const transactionResult = await sql.begin(async (tx) => {
     // Create the row first so concurrent first writes serialize on its primary key.
     await tx`
       INSERT INTO public.downlyx_user_data (user_id)
@@ -71,8 +71,9 @@ export async function updatePostgresUserHistory<T>(
        WHERE user_id = ${uid}
     `;
 
-    return updated.result;
+    return { result: updated.result };
   });
+  return transactionResult.result;
 }
 
 export async function getPostgresUserPreferences(uid: string): Promise<UserPreferences> {
