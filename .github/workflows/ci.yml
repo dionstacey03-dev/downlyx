@@ -15,9 +15,23 @@ concurrency:
 
 jobs:
   verify:
-    name: Typecheck, tests, and production build
+    name: Typecheck, tests, database migrations, and production build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: downlyx
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d downlyx"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -38,7 +52,7 @@ jobs:
       - name: Install integration-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg
+          sudo apt-get install -y ffmpeg postgresql-client
           npm install --global firebase-tools
 
       - name: Typecheck
@@ -46,6 +60,21 @@ jobs:
 
       - name: Test
         run: bun run test
+
+      - name: Verify PostgreSQL migrations and durable queue
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE downlyx_runtime LOGIN PASSWORD 'ci-only-runtime-password';"
+          psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
+            -f deploy/neon/001_initial_schema.sql
+          psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
+            -c "GRANT CONNECT ON DATABASE downlyx TO downlyx_runtime; GRANT USAGE ON SCHEMA public TO downlyx_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.downlyx_user_data TO downlyx_runtime; GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.downlyx_download_jobs TO downlyx_runtime;"
+          psql -h 127.0.0.1 -U postgres -d downlyx -v ON_ERROR_STOP=1 \
+            -f deploy/neon/002_durable_queue_claim.sql
+          PGPASSWORD=ci-only-runtime-password psql -h 127.0.0.1 -U downlyx_runtime -d downlyx -v ON_ERROR_STOP=1 \
+            -f tests/postgres/queue-claim.integration.sql
 
       - name: Build
         run: bun run build
