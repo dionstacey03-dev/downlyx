@@ -17,6 +17,7 @@ describe('named Firestore database security rules', () => {
     const emulator = await ensureAuthEmulator(config.projectId);
     process.env.FIREBASE_AUTH_EMULATOR_HOST = emulator.hostPort;
     process.env.FIRESTORE_EMULATOR_HOST = emulator.firestoreHostPort;
+    process.env.FIREBASE_PROJECT_ID = config.projectId;
 
     const email = 'firestore-rules-' + Date.now() + '@example.test';
     const password = 'FirestoreRulesTest123!';
