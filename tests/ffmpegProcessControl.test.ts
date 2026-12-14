@@ -21,8 +21,8 @@ describe('FFmpeg child-process termination', () => {
       path.resolve(process.cwd(), 'server/worker/workerProcess.ts'),
       'utf8'
     );
-    assert.doesNotMatch(workerSource, /process\\.exit\\(/);
-    assert.match(workerSource, /MAX_WORKER_INPUT_BYTES = 16 \\* 1024/);
+    assert.doesNotMatch(workerSource, /process\.exit\(/);
+    assert.match(workerSource, /MAX_WORKER_INPUT_BYTES = 16 \* 1024/);
   });
 
 });
