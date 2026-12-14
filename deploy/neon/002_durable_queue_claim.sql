@@ -80,7 +80,7 @@ BEGIN
          status = 'queued'
          OR (
            status IN ('processing', 'verifying')
-           AND lease_expires_at <= pg_catalog.clock_timestamp()
+           AND (lease_expires_at IS NULL OR lease_expires_at <= pg_catalog.clock_timestamp())
          )
        )
     RETURNING job_id
