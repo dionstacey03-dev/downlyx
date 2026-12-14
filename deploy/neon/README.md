@@ -53,8 +53,10 @@ connection string in the API runtime or in a VITE_* variable.
 
 ## Cutover sequence
 
-1. Implement and test a Postgres-backed user-data adapter with transactional
-   history updates and account deletion.
+1. Complete and test the Postgres-backed user-data adapter for browser profiles,
+   download history, and activity endpoints. The API history/preferences adapter
+   is implemented behind `DOWNLYX_DATA_STORE=postgres`; keep Firestore as the
+   default until the full browser-data cutover is ready.
 2. Add a one-time, resumable migration from both Firestore databases: the
    default database's `downlyxUserData` history/preferences and the named
    database's `users/{uid}` profile, downloads, and activity subcollections.
