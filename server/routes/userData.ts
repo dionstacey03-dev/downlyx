@@ -1,0 +1,222 @@
+import express from 'express';
+import type { Request, RequestHandler, Response } from 'express';
+import {
+  createFirebaseAuthMiddleware,
+  requireVerifiedEmail,
+  type FirebaseAuthRequest,
+} from '../security/firebaseAdmin.ts';
+import { createRateLimiter } from '../security/urlSecurity.ts';
+import {
+  appendUserActivity,
+  deleteUserDownloads,
+  getUserActivity,
+  getUserDownloads,
+  getUserProfile,
+  upsertUserDownload,
+  upsertUserProfile,
+} from '../storage/userBrowserDataStore.ts';
+
+type JsonObject = Record<string, unknown>;
+
+function isRecord(value: unknown): value is JsonObject {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
+function cleanString(value: unknown, maxLength: number): string | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim();
+  return normalized && normalized.length <= maxLength ? normalized : null;
+}
+
+function sanitizeDownloadRecord(value: unknown): JsonObject | null {
+  if (!isRecord(value)) return null;
+
+  const url = cleanString(value.url, 2048);
+  const platform = cleanString(value.platform, 64);
+  const platformName = cleanString(value.platformName, 128);
+  const mediaType = cleanString(value.mediaType, 32);
+  const format = cleanString(value.format, 16);
+  const qualityPreference = cleanString(value.qualityPreference, 32);
+  const status = cleanString(value.status, 32);
+  const resourceId = typeof value.resourceId === 'string'
+    ? value.resourceId.slice(0, 256)
+    : '';
+  const note = typeof value.note === 'string' ? value.note.slice(0, 1000) : '';
+  const fileSize = Number.isSafeInteger(value.fileSize) && Number(value.fileSize) >= 0
+    ? Number(value.fileSize)
+    : 0;
+
+  if (!url || !platform || !platformName || !mediaType || !format || !qualityPreference || !status) {
+    return null;
+  }
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+
+  if (!['analyzed', 'queued', 'processing', 'verifying', 'completed', 'failed', 'cancelled'].includes(status)) {
+    return null;
+  }
+
+  const createdAt = typeof value.createdAt === 'string' ? value.createdAt.slice(0, 64) : undefined;
+
+  return {
+    url,
+    platform,
+    platformName,
+    mediaType,
+    format,
+    qualityPreference,
+    status,
+    fileSize,
+    resourceId,
+    note,
+    ...(createdAt ? { createdAt } : {}),
+  };
+}
+
+function sanitizeActivityDetails(value: unknown): JsonObject {
+  if (!isRecord(value)) return {};
+  const entries = Object.entries(value).slice(0, 20);
+  const result: JsonObject = {};
+  for (const [key, item] of entries) {
+    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key)) continue;
+    if (typeof item === 'string') result[key] = item.slice(0, 512);
+    else if (typeof item === 'number' && Number.isFinite(item)) result[key] = item;
+    else if (typeof item === 'boolean' || item === null) result[key] = item;
+  }
+  return result;
+}
+
+function asyncHandler(
+  handler: (req: FirebaseAuthRequest, res: Response) => Promise<void>
+): RequestHandler {
+  return (req: Request, res: Response, next) => {
+    void handler(req as FirebaseAuthRequest, res).catch(next);
+  };
+}
+
+export function createUserDataRouter() {
+  const router = express.Router();
+  const requireAuth = createFirebaseAuthMiddleware();
+  const readLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 });
+  const writeLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 });
+
+  router.use((_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    next();
+  });
+  router.use(requireAuth, requireVerifiedEmail);
+
+  router.get(
+    '/user/profile',
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const profile = await getUserProfile(req.authUser!.uid);
+      res.status(200).json({ profile });
+    })
+  );
+
+  router.put(
+    '/user/profile',
+    writeLimiter,
+    asyncHandler(async (req, res) => {
+      const body = isRecord(req.body) ? req.body : {};
+      const fields: JsonObject = {
+        displayName: typeof body.displayName === 'string' ? body.displayName.slice(0, 100) : '',
+        photoURL: typeof body.photoURL === 'string' ? body.photoURL.slice(0, 2048) : '',
+      };
+      const profile = await upsertUserProfile(
+        req.authUser!.uid,
+        fields,
+        typeof req.authUser!.email === 'string' ? req.authUser!.email : undefined
+      );
+      res.status(200).json({ profile });
+    })
+  );
+
+  router.get(
+    '/user/downloads',
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const downloads = await getUserDownloads(req.authUser!.uid);
+      res.status(200).json({ downloads });
+    })
+  );
+
+  router.post(
+    '/user/downloads',
+    writeLimiter,
+    asyncHandler(async (req, res) => {
+      const body = isRecord(req.body) ? req.body : {};
+      const downloadId = cleanString(body.id, 128);
+      const record = sanitizeDownloadRecord(body.record);
+      if (!downloadId || !record) {
+        res.status(400).json({ error: 'A valid download identifier and record are required.' });
+        return;
+      }
+      await upsertUserDownload(req.authUser!.uid, downloadId, record);
+      res.status(201).json({ saved: true });
+    })
+  );
+
+  router.delete(
+    '/user/downloads',
+    writeLimiter,
+    asyncHandler(async (req, res) => {
+      await deleteUserDownloads(req.authUser!.uid);
+      res.status(200).json({ deleted: true });
+    })
+  );
+
+  router.delete(
+    '/user/downloads/batch',
+    writeLimiter,
+    asyncHandler(async (req, res) => {
+      const body = isRecord(req.body) ? req.body : {};
+      if (!Array.isArray(body.ids) || body.ids.length > 450) {
+        res.status(400).json({ error: 'A list of at most 450 download identifiers is required.' });
+        return;
+      }
+      const ids = body.ids.filter(
+        (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+      );
+      await deleteUserDownloads(req.authUser!.uid, ids);
+      res.status(200).json({ deleted: ids.length });
+    })
+  );
+
+  router.post(
+    '/user/activity',
+    writeLimiter,
+    asyncHandler(async (req, res) => {
+      const body = isRecord(req.body) ? req.body : {};
+      const action = cleanString(body.action, 64);
+      if (!action) {
+        res.status(400).json({ error: 'A valid activity action is required.' });
+        return;
+      }
+      await appendUserActivity(
+        req.authUser!.uid,
+        action,
+        sanitizeActivityDetails(body.metadata)
+      );
+      res.status(201).json({ saved: true });
+    })
+  );
+
+  router.get(
+    '/user/activity',
+    readLimiter,
+    asyncHandler(async (req, res) => {
+      const activity = await getUserActivity(req.authUser!.uid);
+      res.status(200).json({ activity });
+    })
+  );
+
+  return router;
+}
