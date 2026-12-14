@@ -100,7 +100,7 @@ BEGIN
          (status = 'queued' AND attempts >= max_attempts)
          OR (
            status IN ('processing', 'verifying')
-           AND lease_expires_at <= pg_catalog.clock_timestamp()
+           AND (lease_expires_at IS NULL OR lease_expires_at <= pg_catalog.clock_timestamp())
            AND attempts >= max_attempts
          )
        )
@@ -118,7 +118,7 @@ BEGIN
          )
          OR (
            status IN ('processing', 'verifying')
-           AND lease_expires_at <= pg_catalog.clock_timestamp()
+           AND (lease_expires_at IS NULL OR lease_expires_at <= pg_catalog.clock_timestamp())
            AND attempts < max_attempts
          )
        )
