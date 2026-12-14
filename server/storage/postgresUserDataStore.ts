@@ -66,7 +66,7 @@ export async function updatePostgresUserHistory<T>(
 
     await tx`
       UPDATE public.downlyx_user_data
-         SET history = ${history},
+         SET history = ${sql.json(history)},
              updated_at = now()
        WHERE user_id = ${uid}
     `;
@@ -97,7 +97,7 @@ export async function setPostgresUserPreferences(
   const normalized = withoutUndefined(preferences);
   await sql`
     INSERT INTO public.downlyx_user_data (user_id, preferences)
-    VALUES (${uid}, ${normalized})
+    VALUES (${uid}, ${sql.json(normalized)})
     ON CONFLICT (user_id)
     DO UPDATE SET
       preferences = EXCLUDED.preferences,
