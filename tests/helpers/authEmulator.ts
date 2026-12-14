@@ -9,7 +9,7 @@ export interface EmulatorHandle {
   stop: () => Promise<void>;
 }
 
-const DEFAULT_PROJECT_ID = 'alien-truck-flvvl';
+const DEFAULT_PROJECT_ID = 'demo-downlyx-test';
 
 async function isEmulatorReachable(baseUrl: string, projectId: string): Promise<boolean> {
   try {
@@ -62,7 +62,7 @@ export async function ensureAuthEmulator(
 
   proc = spawn(
     'firebase',
-    ['emulators:start', '--only', missing.join(','), '--project', projectId],
+    ['--config', 'firebase.emulator.json', 'emulators:start', '--only', missing.join(','), '--project', projectId],
     {
       cwd: process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -199,6 +199,9 @@ export function loadFirebaseAppletConfig(): {
   const config = JSON.parse(raw) as ReturnType<typeof loadFirebaseAppletConfig>;
   // Firebase client SDK requires a non-empty API key even when requests are
   // routed to the Auth Emulator. Never use a production key for emulator tests.
-  config.apiKey = process.env.FIREBASE_TEST_API_KEY || config.apiKey || 'fake-api-key';
+  config.projectId = process.env.FIREBASE_TEST_PROJECT_ID || DEFAULT_PROJECT_ID;
+  config.apiKey = process.env.FIREBASE_TEST_API_KEY || 'demo-api-key';
+  config.appId = '1:000000000000:web:downlyx-test';
+  config.authDomain = `${config.projectId}.firebaseapp.com`;
   return config;
 }
