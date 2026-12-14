@@ -113,6 +113,21 @@ BEGIN
   IF FOUND THEN RAISE EXCEPTION 'claim function ignored next_attempt_at'; END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
+  -- Legacy processing rows without lease metadata are recoverable.
+  v_job_id := gen_random_uuid();
+  INSERT INTO public.downlyx_download_jobs
+    (job_id, owner_id, status, request, worker_id, lease_expires_at, attempts)
+  VALUES (
+    v_job_id, 'qa-owner', 'processing',
+    '{"url":"https://cdn.example.test/legacy-lease.mp4"}',
+    'legacy-worker', NULL, 0
+  );
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('recovery-worker', 180);
+  IF NOT FOUND OR v_job.job_id <> v_job_id OR v_job.worker_id <> 'recovery-worker' OR v_job.attempts <> 1 THEN
+    RAISE EXCEPTION 'legacy processing row without a lease was not recovered';
+  END IF;
+  DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+
   -- A valid worker claims one eligible job and receives a bounded lease.
   v_job_id := gen_random_uuid();
   INSERT INTO public.downlyx_download_jobs
