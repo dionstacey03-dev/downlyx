@@ -29,6 +29,11 @@ child processes inside the API container.
    selects the browser database for Admin-side cleanup. `firebase.json` maps
    `firestore.rules` to both databases; deploy with `firebase deploy --only
    firestore:rules` after reviewing the rules. Admin SDK access bypasses rules.
+   The official Firestore Emulator currently cannot enforce rules for named
+   databases. CI uses `firebase.emulator.json` to test the same rules against
+   the default database; production `firebase.json` maps that rules file to
+   both databases for deployment. Do not use an implicitly created named
+   emulator database for client security tests.
 4. Provide Firebase Admin Application Default Credentials. For local Compose,
    create an untracked `firebase-admin.json` service-account file and ensure
    it has the required Auth and Firestore permissions. Never commit it.
