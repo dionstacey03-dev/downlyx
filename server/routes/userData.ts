@@ -239,8 +239,8 @@ export function createUserDataRouter() {
     writeLimiter,
     asyncHandler(async (req, res) => {
       const body = isRecord(req.body) ? req.body : {};
-      if (!Array.isArray(body.ids) || body.ids.length > 450) {
-        res.status(400).json({ error: 'A list of at most 450 download identifiers is required.' });
+      if (!Array.isArray(body.ids) || body.ids.length > 100) {
+        res.status(400).json({ error: 'A list of at most 100 download identifiers is required.' });
         return;
       }
       const ids = body.ids.filter(
