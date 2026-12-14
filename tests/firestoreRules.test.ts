@@ -36,18 +36,21 @@ describe('Phase 4: Firestore Security Rules & Blueprint Validation', () => {
   });
 
   it('denies direct client access to user data and preserves global default-deny', () => {
-    assert.match(rules, /match \/\\{document=\\*\\*\\}[\\s\\S]*allow read, write: if false;/);
-    assert.match(rules, /match \/users\/\\{uid\\}[\\s\\S]*allow read, write: if false;/);
-    assert.match(rules, /match \/downloads\/\\{downloadId\\}[\\s\\S]*allow read, write: if false;/);
-    assert.match(rules, /match \/activity\/\\{activityId\\}[\\s\\S]*allow read, write: if false;/);
-    assert.match(rules, /match \/downlyxUserData\/\\{documentId\\}[\\s\\S]*allow read, write: if false;/);
-    assert.doesNotMatch(rules, /request\\.auth/);
+    assert.ok(rules.includes('match /users/{uid} {'));
+    assert.ok(rules.includes('match /downloads/{downloadId} {'));
+    assert.ok(rules.includes('match /activity/{activityId} {'));
+    assert.ok(rules.includes('match /downlyxUserData/{documentId} {'));
+    assert.match(rules, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false;/);
+    assert.ok((rules.match(/allow read, write: if false;/g) ?? []).length >= 5);
+    assert.doesNotMatch(rules, /request\.auth/);
     assert.doesNotMatch(rules, /allow (read|write|list): if isVerifiedOwner/);
   });
 
   it('keeps download and activity subcollections server-only', () => {
-    const downloadRule = rules.match(/match \/downloads\/\\{downloadId\\} \\{([\\s\\S]*?)\\n      \\}/)?.[1] ?? '';
-    const activityRule = rules.match(/match \/activity\/\\{activityId\\} \\{([\\s\\S]*?)\\n      \\}/)?.[1] ?? '';
+    const downloadStart = rules.indexOf('match /downloads/{downloadId} {');
+    const activityStart = rules.indexOf('match /activity/{activityId} {');
+    const downloadRule = rules.slice(downloadStart, rules.indexOf('\n      }', downloadStart));
+    const activityRule = rules.slice(activityStart, rules.indexOf('\n      }', activityStart));
 
     assert.match(downloadRule, /allow read, write: if false;/);
     assert.match(activityRule, /allow read, write: if false;/);
