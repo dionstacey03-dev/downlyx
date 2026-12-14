@@ -236,8 +236,7 @@ service cloud.firestore {
           && isVerifiedOwner(uid)
           && existing().ownerUid == request.auth.uid;
 
-        allow list: if isVerifiedOwner(uid)
-          && resource.data.ownerUid == request.auth.uid;
+        allow list: if isValidId(uid) && isVerifiedOwner(uid);
 
         allow create: if isValidId(uid)
           && isValidId(downloadId)
@@ -279,8 +278,7 @@ service cloud.firestore {
           && isVerifiedOwner(uid)
           && existing().ownerUid == request.auth.uid;
 
-        allow list: if isVerifiedOwner(uid)
-          && resource.data.ownerUid == request.auth.uid;
+        allow list: if isValidId(uid) && isVerifiedOwner(uid);
 
         allow create: if isValidId(uid)
           && isValidId(activityId)
