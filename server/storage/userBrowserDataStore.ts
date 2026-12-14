@@ -95,10 +95,17 @@ export async function upsertUserProfile(
   }
 
   const ref = getClientDataFirestore().collection('users').doc(uid);
+  const existingSnapshot = await ref.get();
   await ref.set(
     {
-      ...profile,
-      createdAt: existing?.createdAt ? undefined : FieldValue.serverTimestamp(),
+      uid,
+      email: profile.email,
+      displayName: profile.displayName,
+      photoURL: profile.photoURL,
+      preferences: profile.preferences,
+      ...(existingSnapshot.exists
+        ? {}
+        : { createdAt: FieldValue.serverTimestamp() }),
       updatedAt: FieldValue.serverTimestamp(),
       lastLoginAt: FieldValue.serverTimestamp(),
     },
