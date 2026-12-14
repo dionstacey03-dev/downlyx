@@ -12,7 +12,7 @@ import { ensureAuthEmulator, loadFirebaseAppletConfig } from './helpers/authEmul
 process.env.NODE_ENV = 'test';
 
 describe('named Firestore database security rules', () => {
-  it('allows a verified owner to list their downloads and denies another owner path', async () => {
+  it('denies direct browser reads after the authenticated API migration', async () => {
     const config = loadFirebaseAppletConfig();
     const emulator = await ensureAuthEmulator(config.projectId);
     process.env.FIREBASE_AUTH_EMULATOR_HOST = emulator.hostPort;
@@ -62,8 +62,10 @@ describe('named Firestore database security rules', () => {
         orderBy('createdAt', 'desc'),
         limit(10)
       );
-      const ownSnapshot = await getDocs(ownQuery);
-      assert.equal(ownSnapshot.size, 1);
+      await assert.rejects(() => getDocs(ownQuery), (error: unknown) =>
+        typeof error === 'object' && error !== null && 'code' in error &&
+        String((error as { code: unknown }).code) === 'permission-denied'
+      );
 
       const otherQuery = query(
         collection(db, 'users', 'another-user', 'downloads'),
