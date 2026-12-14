@@ -27,7 +27,7 @@ child processes inside the API container.
    The API currently stores account history and preferences in the default
    database's `downlyxUserData` collection. `FIRESTORE_CLIENT_DATABASE_ID`
    selects the browser database for Admin-side cleanup. `firebase.json` maps
-   `firestore.rules` to both databases; deploy with `firebase deploy --only
+   `firestore.rules` to both databases; deploy with `firebase deploy --project alien-truck-flvvl --only
    firestore:rules` after reviewing the rules. Admin SDK access bypasses rules.
    The official Firestore Emulator currently cannot enforce rules for named
    databases. CI uses `firebase.emulator.json` to test the same rules against
