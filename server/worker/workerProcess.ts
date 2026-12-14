@@ -548,12 +548,25 @@ if (process.env.DOWNLYX_WORKER_MODE === '1') {
   process.on('SIGTERM', () => controller.abort());
   process.on('SIGINT', () => controller.abort());
 
+  const MAX_WORKER_INPUT_BYTES = 16 * 1024;
   let stdinBuf = '';
+  let stdinTooLarge = false;
   process.stdin.setEncoding('utf8');
   process.stdin.on('data', (chunk: string) => {
+    if (stdinTooLarge) return;
     stdinBuf += chunk;
+    if (Buffer.byteLength(stdinBuf, 'utf8') > MAX_WORKER_INPUT_BYTES) {
+      stdinTooLarge = true;
+      stdinBuf = '';
+      process.stdout.write(
+        `${JSON.stringify({ type: 'failed', error: 'Worker input exceeds the 16KB limit.' })}\n`
+      );
+      process.exitCode = 1;
+      process.stdin.destroy();
+    }
   });
   process.stdin.on('end', () => {
+    if (stdinTooLarge) return;
     try {
       const payload = JSON.parse(stdinBuf) as WorkerJobInput;
       void executeWorkerJob(
@@ -562,13 +575,20 @@ if (process.env.DOWNLYX_WORKER_MODE === '1') {
           process.stdout.write(`${JSON.stringify(ev)}\n`);
         },
         controller.signal
-      ).then(() => {
-        process.exit(0);
-      });
+      )
+        .then(() => {
+          // Let Node/Bun flush the final worker event before the process exits.
+          process.exitCode = 0;
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : 'Worker execution failed.';
+          process.stdout.write(`${JSON.stringify({ type: 'failed', error: msg })}\n`);
+          process.exitCode = 1;
+        });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Invalid worker input.';
       process.stdout.write(`${JSON.stringify({ type: 'failed', error: msg })}\n`);
-      process.exit(1);
+      process.exitCode = 1;
     }
   });
 }
