@@ -91,5 +91,11 @@ export async function deleteUserData(uid: string): Promise<void> {
     testData.delete(uid);
     return;
   }
-  await userDocument(uid).delete();
+  const firestore = getFirestore(getFirebaseAdminApp());
+  await Promise.all([
+    userDocument(uid).delete(),
+    // Deleting a Firestore parent document does not remove its subcollections.
+    // Recursively purge the profile, download history, and activity records.
+    firestore.recursiveDelete(firestore.collection('users').doc(uid)),
+  ]);
 }
