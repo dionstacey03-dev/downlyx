@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mediaRouter } from './server/routes/media.ts';
+import { registerApiNotFoundHandler, registerSpaFallback } from './server/httpRouting.ts';
 import { assertSessionSecretConfigured } from './server/security/sessionAuth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -145,6 +146,8 @@ async function createServer() {
     }
   );
 
+  registerApiNotFoundHandler(app);
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -157,10 +160,7 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    registerSpaFallback(app, distDir);
   }
 
   app.listen(port, '0.0.0.0', () => {
