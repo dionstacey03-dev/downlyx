@@ -1,6 +1,6 @@
 FROM oven/bun:1-alpine
 
-RUN apk add --no-cache ffmpeg util-linux   && addgroup -S downlyx   && adduser -S -G downlyx downlyx
+RUN apk add --no-cache ffmpeg util-linux   && addgroup -S -g 10001 downlyx   && adduser -S -D -H -u 10001 -G downlyx downlyx
 
 WORKDIR /app
 
