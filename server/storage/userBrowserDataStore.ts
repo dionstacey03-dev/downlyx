@@ -142,7 +142,7 @@ export async function upsertUserDownload(
     throw new Error('Invalid download identifier.');
   }
 
-  const normalized = {
+  const normalized: Record<string, unknown> = {
     ...asPayload(payload),
     id: downloadId,
     ownerUid: uid,
