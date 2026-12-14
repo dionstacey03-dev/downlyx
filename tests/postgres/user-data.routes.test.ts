@@ -2,6 +2,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import express from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { createUserDataRouter } from '../../server/routes/userData.ts';
@@ -60,7 +61,7 @@ describe('authenticated user-data API with Neon storage', () => {
     const app = express();
     app.use(express.json({ limit: '16kb' }));
     app.use('/api', createUserDataRouter({ tokenVerifier: verifier }));
-    app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
       res.status(500).json({ error: error instanceof Error ? error.message : 'Unexpected error' });
     });
 
