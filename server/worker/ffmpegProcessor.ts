@@ -21,6 +21,15 @@ const HAS_PRLIMIT = (() => {
   }
 })();
 
+export function isChildProcessRunning(child: {
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
+}): boolean {
+  // ChildProcess.killed only means a signal was sent; exitCode/signalCode
+  // indicate whether the process has actually exited.
+  return child.exitCode === null && child.signalCode === null;
+}
+
 export interface FfprobeInspection {
   formatName: string;
   durationSeconds?: number;
@@ -76,7 +85,8 @@ function runBinary(params: {
 
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
-    let totalBytes = 0;
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
     const maxLogBytes = 256 * 1024;
     let settled = false;
 
@@ -93,22 +103,26 @@ function runBinary(params: {
           } catch {
             child.kill('SIGTERM');
           }
-          setTimeout(() => {
-            if (!child.killed && child.pid) {
-              try {
-                process.kill(-child.pid, 'SIGKILL');
-              } catch {
-                try {
-                  child.kill('SIGKILL');
-                } catch {
-                  // ignore
-                }
-              }
-            }
-          }, 400);
         } else {
           child.kill('SIGTERM');
         }
+
+        setTimeout(() => {
+          if (!isChildProcessRunning(child)) return;
+          if (process.platform !== 'win32' && child.pid) {
+            try {
+              process.kill(-child.pid, 'SIGKILL');
+              return;
+            } catch {
+              // Fall back to signaling the direct child.
+            }
+          }
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }, 400);
       } catch {
         // ignore
       }
@@ -133,16 +147,19 @@ function runBinary(params: {
     }, params.timeoutMs);
 
     child.stdout.on('data', (chunk: Buffer) => {
-      if (totalBytes + chunk.length <= maxLogBytes) {
-        stdoutChunks.push(chunk);
-        totalBytes += chunk.length;
-      }
+      const remaining = maxLogBytes - stdoutBytes;
+      if (remaining <= 0) return;
+      const bounded = chunk.subarray(0, remaining);
+      stdoutChunks.push(bounded);
+      stdoutBytes += bounded.length;
     });
 
     child.stderr.on('data', (chunk: Buffer) => {
-      if (stderrChunks.reduce((a, b) => a + b.length, 0) < maxLogBytes) {
-        stderrChunks.push(chunk);
-      }
+      const remaining = maxLogBytes - stderrBytes;
+      if (remaining <= 0) return;
+      const bounded = chunk.subarray(0, remaining);
+      stderrChunks.push(bounded);
+      stderrBytes += bounded.length;
     });
 
     child.on('error', (err) => {
