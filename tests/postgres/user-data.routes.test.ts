@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import type { Server } from 'node:http';
-import type { DecodedIdToken } from 'firebase-admin/auth';
 import { createUserDataRouter } from '../../server/routes/userData.ts';
 import type { TokenVerifierFn } from '../../server/security/firebaseAdmin.ts';
 import { closePostgres } from '../../server/storage/postgresClient.ts';
@@ -47,15 +46,12 @@ describe('authenticated user-data API with Neon storage', () => {
       return {
         uid,
         email: `${uid}@example.test`,
-        email_verified: true,
-        auth_time: now,
-        iat: now,
-        exp: now + 3600,
-        aud: 'downlyx-test',
-        iss: 'https://securetoken.google.com/downlyx-test',
-        sub: uid,
-        firebase: { sign_in_provider: 'password' },
-      } as unknown as DecodedIdToken;
+        emailVerified: true,
+        name: 'Neon QA User',
+        picture: null,
+        authTimeSeconds: now,
+        issuedAtSeconds: now,
+      };
     };
 
     const app = express();
