@@ -7,7 +7,7 @@ DOWNLYX is a media utility web application for analyzing URLs and securely proce
 - React, TypeScript, Vite, and Tailwind CSS
 - Express API
 - Firebase Authentication for identity and ID-token verification
-- Firestore for browser profiles/downloads/activity; API history/preferences can use Firestore or Neon PostgreSQL via `DOWNLYX_DATA_STORE`
+- Firebase Authentication for identity; authenticated user-data API backed by Firestore or Neon PostgreSQL via `DOWNLYX_DATA_STORE`
 - FFmpeg/FFprobe and isolated child processes for media processing
 - Docker for API deployment
 
@@ -43,7 +43,7 @@ Never commit service-account credentials, signing secrets, or production databas
 
 Vercel is currently configured for the static Vite frontend. It does not run the Express API or the FFmpeg worker. The API must be deployed separately and configured through `VITE_API_BASE_URL`.
 
-Neon migrations 001-003 and a transactional PostgreSQL adapter for API history/preferences are now present. The default remains Firestore until `DOWNLYX_DATA_STORE=postgres` is set after data migration. Browser-side profiles/downloads/activity and the media-job runtime still need their PostgreSQL/API cutover. Follow [the Neon migration plan](deploy/neon/README.md); do not switch production storage before the resumable migration is verified.
+Neon migrations 001-003 and PostgreSQL adapters for history, preferences, profiles, download history, and activity are present. Browser user-data operations now go through authenticated API routes; direct client Firestore access is denied by rules. The default remains Firestore until `DOWNLYX_DATA_STORE=postgres` is set after the resumable migration is verified. Durable media-job execution and private object-storage integration are still outstanding. Follow [the Neon migration plan](deploy/neon/README.md); do not switch production storage before the migration is verified.
 
 ## Production readiness
 
