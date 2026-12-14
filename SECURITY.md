@@ -10,26 +10,44 @@ a public issue.
 Include the affected component, impact, reproduction steps, and any relevant
 logs with secrets removed.
 
-## Firebase client configuration
+## Client configuration and identity
 
 The Firebase web API key is client-side configuration and is visible in the
-browser bundle. It is not an authorization credential by itself. Keep it
-restricted in Google Cloud to the Firebase APIs this application requires,
-and never allowlist the Gemini Developer API or unrelated billable APIs on
+browser bundle. It is not an authorization credential by itself. Restrict it
+in Google Cloud to the Firebase APIs this application requires, configure
+Firebase authorized domains, and never allowlist unrelated billable APIs on
 a publicly exposed Firebase key.
 
-Firestore and Storage access must be protected by Firebase Security Rules.
-Use App Check where supported and appropriate.
+Firebase Authentication remains the identity provider. The API must derive
+the owner UID from a verified Firebase ID token; never trust a client-supplied
+owner ID.
 
-## Server-side secrets
+## User data access
 
-Never commit Gemini Developer API keys, Firebase service-account private keys,
-OAuth client secrets, signing keys, or other server credentials. Store them
-in deployment secret settings or a local environment file excluded by Git.
+Browser profile, download-history, and activity operations go through the
+authenticated Express API. Direct client access to Firestore user-data
+collections is denied by `firestore.rules`. The API applies ownership checks,
+input validation, and rate limits.
+
+Firebase Admin SDK operations bypass Firestore rules. Keep Admin credentials
+server-side and preserve the API's verified-UID checks. The Firestore rules
+are not a substitute for server authorization.
+
+## Database and object-storage secrets
+
+Neon `DATABASE_URL`, S3 access-key IDs, S3 secret access keys, Firebase
+service-account private keys, OAuth client secrets, and signing keys are
+server-only secrets. Never put them in a `VITE_*` variable, frontend bundle,
+repository, issue, or log.
+
+Use a least-privilege Neon runtime role, separate from the migration/owner
+role. Keep the DOWNLYX media bucket private; serve files only through
+authenticated, short-lived download authorization.
 
 ## Secret remediation
 
 If a real secret is committed:
+
 1. Revoke or rotate it with its provider immediately.
 2. Update the deployment to use the replacement.
 3. Remove the exposed value from the current source.
