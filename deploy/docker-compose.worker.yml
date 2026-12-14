@@ -6,6 +6,7 @@ services:
       args:
         VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:?Set VITE_FIREBASE_API_KEY from Firebase project settings}"
         VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
+        VITE_API_MODE: "${VITE_API_MODE:-same-origin}"
     ports:
       - "3000:3000"
     environment:
@@ -30,7 +31,7 @@ services:
     mem_limit: 1g
     pids_limit: 128
     tmpfs:
-      - /tmp/downlyx-media-tmp:rw,noexec,nosuid,nodev,size=384m,mode=0700
+      - /tmp/downlyx-media-tmp:rw,noexec,nosuid,nodev,size=384m,uid=10001,gid=10001,mode=0700
 
 networks:
   downlyx-app-net:
