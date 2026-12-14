@@ -7,20 +7,21 @@ DOWNLYX is a media utility web application for analyzing URLs and securely proce
 - React, TypeScript, Vite, and Tailwind CSS
 - Express API
 - Firebase Authentication for identity and ID-token verification
-- Firestore for account history and preferences in the current backend
+- Firestore: backend history/preferences in the default database; browser profiles/downloads/activity in the configured named database
 - FFmpeg/FFprobe and isolated child processes for media processing
 - Docker for API deployment
 
 ## Development
 
-Requirements: Node.js, Bun, FFmpeg/FFprobe, and Firebase project configuration for authenticated API workflows.
+Requirements: Node.js, Bun, FFmpeg/FFprobe, and Firebase project configuration for authenticated API workflows. For isolated local development, copy `.env.example` to `.env`, set a real local `DOWNLYX_SESSION_SECRET`, and start both Firebase emulators before the app:
 
 ```bash
+firebase emulators:start --only auth,firestore
 bun install --frozen-lockfile
 bun run dev
 ```
 
-The development server runs the Express API and frontend development workflow as configured by the repository.
+The browser and Admin SDKs can connect to the local Auth and Firestore emulators using the optional emulator variables in `.env`. Emulator bindings are ignored in production builds. The development server runs the Express API and frontend workflow as configured by the repository.
 
 ## Validation
 
