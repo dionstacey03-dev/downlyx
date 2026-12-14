@@ -12,6 +12,7 @@ import {
   createFirebaseAuthMiddleware,
   deleteFirebaseUserAccount,
   requireVerifiedEmail,
+  requireRecentAuthentication,
   revokeFirebaseUserRefreshTokens,
   type FirebaseAuthRequest,
   type TokenVerifierFn,
@@ -154,6 +155,7 @@ export function createMediaRouter(options?: MediaRouterOptions) {
   router.delete(
     '/account',
     requireFirebaseAuth,
+    requireRecentAuthentication(),
     async (req: FirebaseAuthRequest, res) => {
       const uid = req.authUser!.uid;
       const bearer = req.headers.authorization?.slice('Bearer '.length).trim();
