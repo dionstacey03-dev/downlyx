@@ -4,6 +4,7 @@ import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { mediaRouter } from './server/routes/media.ts';
+import { createUserDataRouter } from './server/routes/userData.ts';
 import { registerApiNotFoundHandler, registerSpaFallback } from './server/httpRouting.ts';
 import { assertSessionSecretConfigured } from './server/security/sessionAuth.ts';
 
@@ -110,6 +111,7 @@ async function createServer() {
   });
 
   app.use('/api', mediaRouter);
+  app.use('/api', createUserDataRouter());
 
   // Keep API failures in a consistent, sanitized JSON envelope. The original
   // exception is logged by type only; request secrets and upstream URLs are
