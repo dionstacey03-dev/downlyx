@@ -203,8 +203,9 @@ export async function verifyFirebaseIdToken(
 
   const revokedBeforeSec = revokedBeforeSecByUid.get(user.uid);
   if (revokedBeforeSec !== undefined) {
-    const tokenTimestampSec = Math.max(user.issuedAtSeconds, user.authTimeSeconds);
-    if (tokenTimestampSec < revokedBeforeSec) {
+    // Token refresh updates iat but does not create a new authenticated session.
+    // Compare auth_time so a refreshed token from the revoked session stays blocked.
+    if (user.authTimeSeconds <= revokedBeforeSec) {
       throw new FirebaseTokenVerificationError(
         'Session token has been revoked. Please sign in again.',
         401,
