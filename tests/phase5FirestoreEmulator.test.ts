@@ -6,6 +6,7 @@ import { collection, connectFirestoreEmulator, getDocs, getFirestore, limit, ord
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { Timestamp } from 'firebase-admin/firestore';
 import { FIRESTORE_CLIENT_DATABASE_ID, getFirebaseAdminApp, getFirebaseAdminFirestore } from '../server/security/firebaseAdmin.ts';
+import { deleteUserData } from '../server/storage/userDataStore.ts';
 import { ensureAuthEmulator, loadFirebaseAppletConfig } from './helpers/authEmulator.ts';
 
 process.env.NODE_ENV = 'test';
@@ -65,6 +66,37 @@ describe('named Firestore database security rules', () => {
         typeof error === 'object' && error !== null && 'code' in error &&
         String((error as { code: unknown }).code) === 'permission-denied'
       );
+
+      // Seed legacy records in both the backend's default database and the
+      // browser's named database, then exercise the real recursive purge path.
+      const defaultDb = getFirebaseAdminFirestore();
+      const namedDb = getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
+      await defaultDb.collection('users').doc(uid).set({ uid });
+      await defaultDb.collection('users').doc(uid).collection('downloads').doc('legacy').set({ ownerUid: uid });
+      const legacyUserDataId = Buffer.from(uid, 'utf8').toString('base64url');
+      await defaultDb.collection('downlyxUserData').doc(legacyUserDataId).set({
+        history: [],
+        preferences: {},
+      });
+      await namedDb.collection('users').doc(uid).set({ uid });
+      await namedDb.collection('users').doc(uid).collection('activity').doc('activity').set({
+        ownerUid: uid,
+      });
+
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'production';
+      try {
+        await deleteUserData(uid);
+      } finally {
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+
+      assert.equal((await defaultDb.collection('users').doc(uid).get()).exists, false);
+      assert.equal((await defaultDb.collection('users').doc(uid).collection('downloads').get()).size, 0);
+      assert.equal((await defaultDb.collection('downlyxUserData').doc(legacyUserDataId).get()).exists, false);
+      assert.equal((await namedDb.collection('users').doc(uid).get()).exists, false);
+      assert.equal((await namedDb.collection('users').doc(uid).collection('downloads').get()).size, 0);
+      assert.equal((await namedDb.collection('users').doc(uid).collection('activity').get()).size, 0);
     } finally {
       await signOut(auth).catch(() => {});
       if (uid) {
