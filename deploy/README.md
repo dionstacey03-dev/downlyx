@@ -22,9 +22,13 @@ child processes inside the API container.
    Settings → General → Your apps. This is a public client configuration value;
    restrict it with API-key and Firebase authorized-domain settings.
 3. Set `FIREBASE_PROJECT_ID` explicitly and enable Firebase Authentication
-   and Cloud Firestore in that project. The API stores account history and
-   preferences in the `downlyxUserData` collection using Firebase Admin
-   transactions; server-side Admin access bypasses client Firestore rules.
+   and Cloud Firestore in that project. The browser SDK uses the named database
+   in `firebase-applet-config.json` for profiles, download history, and activity.
+   The API currently stores account history and preferences in the default
+   database's `downlyxUserData` collection. `FIRESTORE_CLIENT_DATABASE_ID`
+   selects the browser database for Admin-side cleanup. `firebase.json` maps
+   `firestore.rules` to both databases; deploy with `firebase deploy --only
+   firestore:rules` after reviewing the rules. Admin SDK access bypasses rules.
 4. Provide Firebase Admin Application Default Credentials. For local Compose,
    create an untracked `firebase-admin.json` service-account file and ensure
    it has the required Auth and Firestore permissions. Never commit it.
@@ -45,7 +49,8 @@ docker build \
 ```
 
 When the frontend and API are hosted separately, set the Vercel Production
-environment variable `VITE_API_BASE_URL` to the API origin (no trailing path),
+environment variable `VITE_API_BASE_URL` to the HTTPS API origin (no path),
+leave `VITE_API_MODE` unset or set it to `external`,
 and set `DOWNLYX_ALLOWED_ORIGINS` on the API to the exact frontend origin,
 such as `https://your-app.vercel.app`. The API includes an explicit CORS
 allowlist; it intentionally rejects unconfigured browser origins.
@@ -56,9 +61,11 @@ credentials are absent.
 
 ## Important remaining production work
 
-User history and preferences are persisted in Firestore. Download job
-state, active queue reservations, and completed-file metadata are still held by
-the API process and local temporary storage. A process restart or horizontal
+User profile/download/activity records and backend history/preferences are
+currently split across the named and default Firestore databases respectively.
+Both stores must be reconciled during the Neon migration. Download job state,
+active queue reservations, and completed-file metadata are still held by the
+API process and local temporary storage. A process restart or horizontal
 scale-out can lose active job state; a durable queue/job database is still
 required for reliable multi-instance production processing.
 
