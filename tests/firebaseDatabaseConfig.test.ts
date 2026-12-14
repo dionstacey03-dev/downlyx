@@ -35,6 +35,7 @@ describe('Firebase multi-database configuration', () => {
     assert.match(clientFirebaseSource, /import\.meta\.env\.DEV/);
     assert.match(clientFirebaseSource, /connectFirestoreEmulator/);
     assert.match(clientFirebaseSource, /isFirestoreEmulatorActive\s*\?\s*getFirestore\(app\)\s*:\s*getFirestore\(app,\s*firebaseConfig\.firestoreDatabaseId\)/);
+    assert.doesNotMatch(clientFirebaseSource, /getDocFromServer|testConnection\(\)/);
     assert.match(clientStoreSource, /apiRequest/);
     assert.match(clientStoreSource, /\/api\/user\/profile/);
     assert.doesNotMatch(clientStoreSource, /firebase\/firestore|onSnapshot|getFirestore|collection\(/);
