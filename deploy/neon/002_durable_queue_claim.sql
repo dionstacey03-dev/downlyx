@@ -110,13 +110,17 @@ BEGIN
     SELECT job_id
       FROM public.downlyx_download_jobs
      WHERE cancel_requested_at IS NULL
-       AND next_attempt_at <= pg_catalog.clock_timestamp()
        AND (
-         (status = 'queued' AND attempts < max_attempts)
-         OR
-         (status IN ('processing', 'verifying')
-          AND lease_expires_at <= pg_catalog.clock_timestamp()
-          AND attempts < max_attempts)
+         (
+           status = 'queued'
+           AND next_attempt_at <= pg_catalog.clock_timestamp()
+           AND attempts < max_attempts
+         )
+         OR (
+           status IN ('processing', 'verifying')
+           AND lease_expires_at <= pg_catalog.clock_timestamp()
+           AND attempts < max_attempts
+         )
        )
      ORDER BY next_attempt_at ASC, created_at ASC, job_id ASC
      FOR UPDATE SKIP LOCKED
