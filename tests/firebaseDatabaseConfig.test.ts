@@ -35,7 +35,9 @@ describe('Firebase multi-database configuration', () => {
     assert.match(clientFirebaseSource, /import\.meta\.env\.DEV/);
     assert.match(clientFirebaseSource, /connectFirestoreEmulator/);
     assert.match(clientFirebaseSource, /isFirestoreEmulatorActive\s*\?\s*getFirestore\(app\)\s*:\s*getFirestore\(app,\s*firebaseConfig\.firestoreDatabaseId\)/);
-    assert.match(clientStoreSource, /isAuthEmulatorActive && !isFirestoreEmulatorActive/);
+    assert.match(clientStoreSource, /apiRequest/);
+    assert.match(clientStoreSource, /\/api\/user\/profile/);
+    assert.doesNotMatch(clientStoreSource, /firebase\/firestore|onSnapshot|getFirestore|collection\(/);
   });
 
   it('uses a separate default-database-only emulator config because the official emulator cannot enforce named database rules', () => {
