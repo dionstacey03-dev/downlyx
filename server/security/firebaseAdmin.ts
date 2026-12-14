@@ -363,7 +363,7 @@ export function requireRecentAuthentication(maxAgeSeconds = 300) {
   ) {
     const authTime = req.authUser?.authTimeSeconds;
     const ageSeconds = typeof authTime === 'number' ? Date.now() / 1000 - authTime : Infinity;
-    if (!Number.isFinite(authTime) || authTime <= 0 || ageSeconds < -60 || ageSeconds > maxAgeSeconds) {
+    if (typeof authTime !== 'number' || !Number.isFinite(authTime) || authTime <= 0 || ageSeconds < -60 || ageSeconds > maxAgeSeconds) {
       res.status(401).json({
         error: 'Please re-authenticate before deleting your account.',
         code: 'auth/recent-login-required',
