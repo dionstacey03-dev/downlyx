@@ -1,6 +1,6 @@
 FROM oven/bun:1-alpine
 
-RUN apk add --no-cache ffmpeg util-linux   && addgroup -S downlyx   && adduser -S -G downlyx downlyx
+RUN apk add --no-cache ffmpeg util-linux   && addgroup -S -g 10001 downlyx   && adduser -S -D -H -u 10001 -G downlyx downlyx
 
 WORKDIR /app
 
@@ -10,8 +10,10 @@ RUN bun install --frozen-lockfile
 COPY . .
 ARG VITE_FIREBASE_API_KEY
 ARG VITE_API_BASE_URL
+ARG VITE_API_MODE=same-origin
 ENV VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY}
 ENV VITE_API_BASE_URL=${VITE_API_BASE_URL}
+ENV VITE_API_MODE=${VITE_API_MODE}
 RUN bun run build   && mkdir -p /tmp/downlyx-media-tmp   && chown -R downlyx:downlyx /app /tmp/downlyx-media-tmp
 
 USER downlyx
