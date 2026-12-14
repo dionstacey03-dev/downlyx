@@ -37,7 +37,7 @@ Required server-side configuration:
    Firebase authorized domains.
 3. Enable Firebase Authentication and verify the email/password or OAuth
    providers used by the application.
-4. Provide Firebase Admin credentials through the deployment's secret manager.
+4. Configure the host health check to use `/api/ready`; `/api/health` is a liveness-only endpoint. The API readiness check verifies the active user-data storage dependencies. Provide Firebase Admin credentials through the deployment's secret manager.
    They are still needed for Firebase Auth Admin operations and the temporary
    Firestore migration/cleanup path. Never commit service-account JSON.
 5. Set `DOWNLYX_DATA_STORE=firestore` until the resumable migration has been
@@ -58,7 +58,8 @@ Required server-side configuration:
    one proxy hop when enabled; do not expose the API directly with this flag.
 9. Use a read-only root filesystem, non-root user, bounded writable
    `/tmp/downlyx-media-tmp`, and CPU/memory/PID limits. The current local
-   worker still needs this scratch volume.
+   worker still needs this scratch volume. The API handles SIGTERM/SIGINT by
+   closing HTTP traffic, cancelling local jobs, and closing the Neon pool.
 
 ### Example local build
 
