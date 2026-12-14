@@ -173,10 +173,10 @@ export async function upsertUserDownload(
     return;
   }
   await ref.update({
-    status: normalized.status,
-    format: normalized.format,
-    fileSize: normalized.fileSize,
-    note: normalized.note,
+    status: normalized['status'],
+    format: normalized['format'],
+    fileSize: normalized['fileSize'],
+    note: normalized['note'],
     updatedAt: FieldValue.serverTimestamp(),
   });
 }
