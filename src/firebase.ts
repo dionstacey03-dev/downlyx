@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
 } from 'firebase/auth';
 import {
+  connectFirestoreEmulator,
   doc,
   getDocFromServer,
   getFirestore,
@@ -33,18 +34,62 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
-// Optional Auth Emulator binding for automated test environments
-const emulatorUrl =
-  import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL ||
-  (typeof window !== 'undefined'
-    ? (window as Window & { __DOWNLYX_AUTH_EMULATOR_URL__?: string })
-        .__DOWNLYX_AUTH_EMULATOR_URL__
-    : undefined);
+// Emulator bindings are development-only. Never allow a production bundle to
+// accidentally connect users to a local or externally configured emulator.
+const emulatorUrl = import.meta.env.DEV
+  ? import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_URL ||
+    (typeof window !== 'undefined'
+      ? (window as Window & { __DOWNLYX_AUTH_EMULATOR_URL__?: string })
+          .__DOWNLYX_AUTH_EMULATOR_URL__
+      : undefined)
+  : undefined;
 
 export const isAuthEmulatorActive = Boolean(emulatorUrl);
 
 if (emulatorUrl) {
   connectAuthEmulator(auth, emulatorUrl, { disableWarnings: true });
+}
+
+const firestoreEmulatorUrl = import.meta.env.DEV
+  ? import.meta.env.VITE_FIRESTORE_EMULATOR_URL ||
+    (typeof window !== 'undefined'
+      ? (window as Window & { __DOWNLYX_FIRESTORE_EMULATOR_URL__?: string })
+          .__DOWNLYX_FIRESTORE_EMULATOR_URL__
+      : undefined)
+  : undefined;
+
+let firestoreEmulatorAddress: { host: string; port: number } | null = null;
+if (firestoreEmulatorUrl) {
+  try {
+    const parsed = new URL(firestoreEmulatorUrl);
+    if (
+      parsed.protocol === 'http:' &&
+      parsed.pathname === '/' &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash
+    ) {
+      firestoreEmulatorAddress = {
+        host: parsed.hostname,
+        port: parsed.port ? Number(parsed.port) : 8080,
+      };
+    } else {
+      console.error('Invalid Firestore Emulator URL configuration.');
+    }
+  } catch {
+    console.error('Invalid Firestore Emulator URL configuration.');
+  }
+}
+
+export const isFirestoreEmulatorActive = Boolean(firestoreEmulatorAddress);
+
+if (firestoreEmulatorAddress) {
+  connectFirestoreEmulator(
+    db,
+    firestoreEmulatorAddress.host,
+    firestoreEmulatorAddress.port
+  );
 }
 
 export enum OperationType {
@@ -103,6 +148,6 @@ async function testConnection() {
   }
 }
 
-if (!emulatorUrl && isFirebaseConfigured) {
+if (!emulatorUrl && !firestoreEmulatorAddress && isFirebaseConfigured) {
   void testConnection();
 }
