@@ -234,7 +234,7 @@ export function createUserDataRouter(options?: UserDataRouterOptions) {
       const body = isRecord(req.body) ? req.body : {};
       const downloadId = cleanString(body.id, 128);
       const record = sanitizeDownloadRecord(body.record);
-      if (!downloadId || !record) {
+      if (!downloadId || !/^[A-Za-z0-9_-]{1,128}$/.test(downloadId) || !record) {
         res.status(400).json({ error: 'A valid download identifier and record are required.' });
         return;
       }
@@ -262,7 +262,7 @@ export function createUserDataRouter(options?: UserDataRouterOptions) {
         return;
       }
       const ids = body.ids.filter(
-        (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128
+        (id): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id)
       );
       await deleteUserDownloads(req.authUser!.uid, ids);
       res.status(200).json({ deleted: ids.length });
