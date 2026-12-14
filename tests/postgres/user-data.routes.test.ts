@@ -123,6 +123,29 @@ describe('authenticated user-data API with Neon storage', () => {
     assert.equal(ownDownloadBody.downloads.length, 1);
     assert.equal(ownDownloadBody.downloads[0].id, 'download-qa-1');
 
+    const attemptedTerminalOverwrite = await request('user-one-token', '/api/user/downloads', {
+      method: 'POST',
+      body: JSON.stringify({
+        id: 'download-qa-1',
+        record: {
+          url: 'https://cdn.example.test/neon-qa.mp4',
+          platform: 'direct',
+          platformName: 'Direct Media',
+          mediaType: 'Video',
+          format: 'mp4',
+          qualityPreference: 'best',
+          status: 'processing',
+          fileSize: 2048,
+          resourceId: 'neon-qa-resource',
+          note: 'must not overwrite terminal status',
+        },
+      }),
+    });
+    assert.equal(attemptedTerminalOverwrite.status, 201);
+    const terminalRead = await request('user-one-token', '/api/user/downloads');
+    const terminalBody = await terminalRead.json() as { downloads: Array<{ status: string }> };
+    assert.equal(terminalBody.downloads[0].status, 'completed');
+
     const otherDownloads = await request('user-two-token', '/api/user/downloads');
     const otherDownloadBody = await otherDownloads.json() as { downloads: unknown[] };
     assert.equal(otherDownloadBody.downloads.length, 0);
