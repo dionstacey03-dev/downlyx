@@ -2,7 +2,6 @@ import { apiUrl } from './utils/api.ts';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EmailAuthProvider,
-  deleteUser,
   onIdTokenChanged,
   reauthenticateWithCredential,
   reauthenticateWithPopup,
@@ -36,7 +35,6 @@ import {
 import { auth, googleProvider } from './firebase.ts';
 import {
   clearAllUserDownloads,
-  deleteAllUserFirestoreData,
   deleteUserDownloadRecord,
   deleteUserDownloadRecordsBatch,
   ensureUserProfile,
@@ -964,38 +962,36 @@ export default function App() {
       if (!user) return { ok: false, error: 'No active user session.' };
 
       try {
-        if (password && user.email) {
+        const providerIds = new Set(user.providerData.map((provider) => provider.providerId));
+        if (password && user.email && providerIds.has('password')) {
           const credential = EmailAuthProvider.credential(user.email, password);
           await reauthenticateWithCredential(user, credential);
+        } else if (providerIds.has('google.com')) {
+          await reauthenticateWithPopup(user, googleProvider);
+        } else {
+          return {
+            ok: false,
+            error: 'Please provide your password or sign in again with your identity provider before deleting your account.',
+          };
         }
 
-        const token = await getFreshIdToken();
-        if (token) {
-          await fetch(apiUrl('/api/account'), {
-            method: 'DELETE',
-            headers: { Authorization: `Bearer ${token}` },
-          });
+        const token = await getFreshIdToken(true);
+        if (!token) {
+          return { ok: false, error: 'Your session could not be refreshed. Please sign in again.' };
         }
 
-        if (user.emailVerified) {
-          await deleteAllUserFirestoreData(user.uid).catch(() => {});
+        const response = await fetch(apiUrl('/api/account'), {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        if (!response.ok) {
+          throw new Error(body.error || 'Account deletion could not be confirmed. Please retry.');
         }
 
-        try {
-          await deleteUser(user);
-        } catch (err) {
-          const code =
-            typeof err === 'object' && err !== null && 'code' in err
-              ? String((err as { code?: unknown }).code)
-              : '';
-          if (code === 'auth/requires-recent-login' && !password) {
-            await reauthenticateWithPopup(user, googleProvider);
-            await deleteUser(user);
-          } else {
-            throw err;
-          }
-        }
-
+        // The API performs the authoritative recursive data purge and deletes
+        // the Firebase identity. Only clear the local session after it confirms.
+        await signOut(auth);
         setAuthNotice('Your account and associated workspace data have been permanently deleted.');
         return { ok: true };
       } catch (err) {
