@@ -54,7 +54,7 @@ export async function updateUserHistory<T>(
     return updated.result;
   }
   const ref = userDocument(uid);
-  return getFirestore(getFirebaseAdminApp()).runTransaction(async (transaction) => {
+  return getFirebaseAdminFirestore().runTransaction(async (transaction) => {
     const snapshot = await transaction.get(ref);
     const data = snapshot.data() as StoredUserData | undefined;
     const updated = updater(readHistory(data));
