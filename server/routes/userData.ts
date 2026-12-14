@@ -42,8 +42,8 @@ function sanitizeDownloadRecord(value: unknown): JsonObject | null {
     ? value.resourceId.slice(0, 256)
     : '';
   const note = typeof value.note === 'string' ? value.note.slice(0, 1000) : '';
-  const fileSize = Number.isSafeInteger(value.fileSize) && Number(value.fileSize) >= 0
-    ? Number(value.fileSize)
+  const fileSize = typeof value.fileSize === 'number' && Number.isSafeInteger(value.fileSize) && value.fileSize >= 0
+    ? value.fileSize
     : 0;
 
   if (!url || !platform || !platformName || !mediaType || !format || !qualityPreference || !status) {
