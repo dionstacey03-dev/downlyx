@@ -31,6 +31,7 @@ import {
   db,
   handleFirestoreError,
   isAuthEmulatorActive,
+  isFirestoreEmulatorActive,
   OperationType,
 } from '../firebase.ts';
 
@@ -140,7 +141,7 @@ export async function ensureUserProfile(
   user: User,
   fallbackPreferences: UserPreferences = DEFAULT_PREFERENCES
 ): Promise<void> {
-  if (!user.emailVerified || isAuthEmulatorActive) return;
+  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
   const profilePath = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
 
@@ -175,7 +176,7 @@ export function subscribeUserProfile(
   onProfile: (profile: UserProfileDoc | null) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (isAuthEmulatorActive) {
+  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) {
     return () => {};
   }
   const profilePath = `users/${uid}`;
@@ -212,7 +213,7 @@ export async function updateUserProfileRecord(params: {
   preferences?: UserPreferences;
   displayName?: string;
 }): Promise<void> {
-  if (!params.user.emailVerified || isAuthEmulatorActive) return;
+  if (!params.user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
   const profilePath = `users/${params.user.uid}`;
   const ref = doc(db, 'users', params.user.uid);
 
@@ -239,7 +240,7 @@ export function subscribeUserDownloads(
   onItems: (items: HistoryItem[]) => void,
   onError?: (err: Error) => void
 ): Unsubscribe {
-  if (isAuthEmulatorActive) {
+  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) {
     return () => {};
   }
   const colPath = `users/${uid}/downloads`;
@@ -291,7 +292,7 @@ export async function saveUserDownloadRecord(
   user: User,
   item: HistoryItem
 ): Promise<void> {
-  if (!user.emailVerified || isAuthEmulatorActive) return;
+  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
   const docId = sanitizeDocId(item.jobId || item.id);
   const docPath = `users/${user.uid}/downloads/${docId}`;
   const ref = doc(db, 'users', user.uid, 'downloads', docId);
@@ -359,7 +360,7 @@ export async function deleteUserDownloadRecord(
   uid: string,
   downloadId: string
 ): Promise<void> {
-  if (isAuthEmulatorActive) return;
+  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
   const docId = sanitizeDocId(downloadId);
   const docPath = `users/${uid}/downloads/${docId}`;
   try {
@@ -373,7 +374,7 @@ export async function deleteUserDownloadRecordsBatch(
   uid: string,
   downloadIds: string[]
 ): Promise<void> {
-  if (isAuthEmulatorActive || downloadIds.length === 0) return;
+  if ((isAuthEmulatorActive && !isFirestoreEmulatorActive) || downloadIds.length === 0) return;
   const uniqueDocIds = Array.from(
     new Set(downloadIds.map((id) => sanitizeDocId(id)).filter(Boolean))
   );
@@ -394,7 +395,7 @@ export async function deleteUserDownloadRecordsBatch(
 }
 
 export async function clearAllUserDownloads(uid: string): Promise<void> {
-  if (isAuthEmulatorActive) return;
+  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
   const colPath = `users/${uid}/downloads`;
   try {
     const snap = await getDocs(collection(db, 'users', uid, 'downloads'));
@@ -416,7 +417,7 @@ export async function logUserActivity(
   action: ActivityAction,
   metadata: Record<string, string | number | boolean> = {}
 ): Promise<void> {
-  if (!user.emailVerified || isAuthEmulatorActive) return;
+  if (!user.emailVerified || (isAuthEmulatorActive && !isFirestoreEmulatorActive)) return;
   const activityId = sanitizeDocId(
     `act_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
   );
@@ -443,7 +444,7 @@ export async function logUserActivity(
 }
 
 export async function deleteAllUserFirestoreData(uid: string): Promise<void> {
-  if (isAuthEmulatorActive) return;
+  if (isAuthEmulatorActive && !isFirestoreEmulatorActive) return;
   const deleteSubcollection = async (sub: 'downloads' | 'activity') => {
     const path = `users/${uid}/${sub}`;
     try {
