@@ -1,12 +1,12 @@
 -- Integration regression tests for the durable DOWNLYX job-claim function.
--- Run against an isolated Neon branch or PostgreSQL test database after migrations.
--- The enclosing DO block runs in one transaction; test rows are rolled back automatically.
+-- Run after migrations against an isolated PostgreSQL database as downlyx_runtime.
+-- The DO block is atomic; its fixture rows are rolled back on completion.
 DO $$
 DECLARE
   v_job_id UUID;
   v_job public.downlyx_download_jobs%ROWTYPE;
 BEGIN
-  -- Invalid worker IDs must fail closed without claiming or mutating work.
+  -- Invalid worker IDs and invalid lease durations fail closed.
   v_job_id := gen_random_uuid();
   INSERT INTO public.downlyx_download_jobs
     (job_id, owner_id, status, request)
@@ -15,46 +15,56 @@ BEGIN
   BEGIN
     PERFORM * FROM public.claim_downlyx_download_job(NULL, 180);
     RAISE EXCEPTION 'expected null worker ID to be rejected';
-  EXCEPTION WHEN SQLSTATE '22023' THEN
-    NULL;
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM * FROM public.claim_downlyx_download_job('qa-worker', 3601);
+    RAISE EXCEPTION 'expected out-of-range lease duration to be rejected';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
   IF v_job.status <> 'queued' OR v_job.worker_id IS NOT NULL OR v_job.attempts <> 0 THEN
-    RAISE EXCEPTION 'invalid worker ID mutated a queued job';
+    RAISE EXCEPTION 'invalid claim arguments mutated a queued job';
   END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
-  -- Exhausted queued jobs must never be claimed again.
+  -- Exhausted queued jobs and cancellation-requested jobs are not claimable.
   v_job_id := gen_random_uuid();
   INSERT INTO public.downlyx_download_jobs
     (job_id, owner_id, status, request, attempts, max_attempts)
   VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/b.mp4"}', 3, 3);
 
   SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
-  IF FOUND THEN
-    RAISE EXCEPTION 'claim function returned an exhausted queued job';
-  END IF;
+  IF FOUND THEN RAISE EXCEPTION 'claim function returned an exhausted queued job'; END IF;
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
   IF v_job.status <> 'queued' OR v_job.attempts <> 3 THEN
     RAISE EXCEPTION 'exhausted queued job was mutated unexpectedly';
   END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
-  -- Cancellation requests must prevent a queued job from being claimed.
   v_job_id := gen_random_uuid();
   INSERT INTO public.downlyx_download_jobs
     (job_id, owner_id, status, request, cancel_requested_at)
   VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/c.mp4"}', now());
 
   SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
-  IF FOUND THEN
-    RAISE EXCEPTION 'claim function returned a cancellation-requested job';
-  END IF;
+  IF FOUND THEN RAISE EXCEPTION 'claim function returned a cancellation-requested job'; END IF;
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
   IF v_job.status <> 'queued' OR v_job.attempts <> 0 THEN
     RAISE EXCEPTION 'cancellation-requested job was mutated unexpectedly';
   END IF;
+  DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+
+  -- Backoff timestamps are respected.
+  v_job_id := gen_random_uuid();
+  INSERT INTO public.downlyx_download_jobs
+    (job_id, owner_id, status, request, next_attempt_at)
+  VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/f.mp4"}', now() + interval '1 hour');
+
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 180);
+  IF FOUND THEN RAISE EXCEPTION 'claim function ignored next_attempt_at'; END IF;
   DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
 
   -- A valid worker claims one eligible job and receives a bounded lease.
@@ -73,6 +83,30 @@ BEGIN
   IF v_job.lease_expires_at <= now() OR v_job.lease_expires_at > now() + interval '16 minutes' THEN
     RAISE EXCEPTION 'worker lease is missing or exceeds the configured maximum';
   END IF;
-  DELETE FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+
+  -- Expired leases are reclaimed once, with the attempt count incremented.
+  UPDATE public.downlyx_download_jobs
+     SET lease_expires_at = now() - interval '1 second',
+         next_attempt_at = now() - interval '1 second'
+   WHERE job_id = v_job_id;
+
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker-2', 60);
+  IF NOT FOUND OR v_job.job_id <> v_job_id OR v_job.worker_id <> 'qa-worker-2' OR v_job.attempts <> 2 THEN
+    RAISE EXCEPTION 'expired lease was not reclaimed correctly';
+  END IF;
+
+  -- An expired lease at max_attempts becomes failed and is never reclaimed.
+  UPDATE public.downlyx_download_jobs
+     SET lease_expires_at = now() - interval '1 second',
+         next_attempt_at = now() - interval '1 second',
+         attempts = max_attempts
+   WHERE job_id = v_job_id;
+
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker-3', 60);
+  IF FOUND THEN RAISE EXCEPTION 'claim function returned a lease-exhausted job'; END IF;
+  SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
+  IF v_job.status <> 'failed' OR v_job.error_code <> 'worker_lease_expired' THEN
+    RAISE EXCEPTION 'exhausted worker lease was not marked failed';
+  END IF;
 END;
 $$;
