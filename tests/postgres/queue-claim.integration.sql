@@ -1,6 +1,6 @@
 -- Integration regression tests for the durable DOWNLYX job-claim function.
 -- Run after migrations against an isolated PostgreSQL database as downlyx_runtime.
--- The DO block is atomic; its fixture rows are rolled back on completion.
+-- The DO block is atomic; it explicitly cleans up fixture rows before returning.
 DO $$
 DECLARE
   v_job_id UUID;
@@ -108,5 +108,7 @@ BEGIN
   IF v_job.status <> 'failed' OR v_job.error_code <> 'worker_lease_expired' THEN
     RAISE EXCEPTION 'exhausted worker lease was not marked failed';
   END IF;
+
+  DELETE FROM public.downlyx_download_jobs WHERE owner_id = 'qa-owner';
 END;
 $$;
