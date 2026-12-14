@@ -1,7 +1,9 @@
-import { getFirestore } from 'firebase-admin/firestore';
 import type { HistoryItem, UserPreferences } from '../../src/types/media.ts';
 import { DEFAULT_PREFERENCES } from '../../src/utils/platformDetector.ts';
-import { getFirebaseAdminApp } from '../security/firebaseAdmin.ts';
+import {
+  FIRESTORE_CLIENT_DATABASE_ID,
+  getFirebaseAdminFirestore,
+} from '../security/firebaseAdmin.ts';
 
 interface StoredUserData {
   history?: HistoryItem[];
@@ -15,7 +17,7 @@ const testData = new Map<string, StoredUserData>();
 function userDocument(uid: string) {
   if (!uid || uid.length > 256) throw new Error('Invalid user identifier.');
   const documentId = Buffer.from(uid, 'utf8').toString('base64url');
-  return getFirestore(getFirebaseAdminApp())
+  return getFirebaseAdminFirestore()
     .collection('downlyxUserData')
     .doc(documentId);
 }
@@ -91,11 +93,14 @@ export async function deleteUserData(uid: string): Promise<void> {
     testData.delete(uid);
     return;
   }
-  const firestore = getFirestore(getFirebaseAdminApp());
+  const backendFirestore = getFirebaseAdminFirestore();
+  const clientFirestore = getFirebaseAdminFirestore(FIRESTORE_CLIENT_DATABASE_ID);
   await Promise.all([
     userDocument(uid).delete(),
     // Deleting a Firestore parent document does not remove its subcollections.
-    // Recursively purge the profile, download history, and activity records.
-    firestore.recursiveDelete(firestore.collection('users').doc(uid)),
+    // The API history store uses the default database, while the browser SDK
+    // uses the named database from firebase-applet-config.json.
+    backendFirestore.recursiveDelete(backendFirestore.collection('users').doc(uid)),
+    clientFirestore.recursiveDelete(clientFirestore.collection('users').doc(uid)),
   ]);
 }
