@@ -66,7 +66,7 @@ export async function updatePostgresUserHistory<T>(
 
     await tx`
       UPDATE public.downlyx_user_data
-         SET history = ${sql.json(history)},
+         SET history = ${sql.json(history as never)},
              updated_at = now()
        WHERE user_id = ${uid}
     `;
@@ -97,7 +97,7 @@ export async function setPostgresUserPreferences(
   const normalized = withoutUndefined(preferences);
   await sql`
     INSERT INTO public.downlyx_user_data (user_id, preferences)
-    VALUES (${uid}, ${sql.json(normalized)})
+    VALUES (${uid}, ${sql.json(normalized as never)})
     ON CONFLICT (user_id)
     DO UPDATE SET
       preferences = EXCLUDED.preferences,
@@ -143,7 +143,7 @@ export async function setPostgresUserProfile(
   const normalized = asPayload(profile);
   await sql`
     INSERT INTO public.downlyx_user_profiles (user_id, profile)
-    VALUES (${uid}, ${sql.json(normalized)})
+    VALUES (${uid}, ${sql.json(normalized as never)})
     ON CONFLICT (user_id)
     DO UPDATE SET profile = EXCLUDED.profile, updated_at = now()
   `;
@@ -177,7 +177,7 @@ export async function upsertPostgresUserDownload(
     INSERT INTO public.downlyx_user_download_history AS current_download
       (owner_id, download_id, payload, created_at, updated_at)
     VALUES (
-      ${uid}, ${downloadId}, ${sql.json(normalized)},
+      ${uid}, ${downloadId}, ${sql.json(normalized as never)},
       ${createdAt}, ${updatedAt}
     )
     ON CONFLICT (owner_id, download_id)
@@ -238,7 +238,7 @@ export async function appendPostgresUserActivity(
     INSERT INTO public.downlyx_user_activity
       (owner_id, activity_id, payload, created_at)
     VALUES (
-      ${uid}, ${activityId}, ${sql.json(normalized)}, ${createdAt}
+      ${uid}, ${activityId}, ${sql.json(normalized as never)}, ${createdAt}
     )
     ON CONFLICT (owner_id, activity_id) DO NOTHING
   `;
