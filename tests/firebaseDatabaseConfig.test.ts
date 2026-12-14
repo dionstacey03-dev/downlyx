@@ -7,6 +7,9 @@ describe('Firebase multi-database configuration', () => {
   const firebaseJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase.json'), 'utf8')) as {
     firestore: Array<{ database: string; rules: string }>;
   };
+  const emulatorJson = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase.emulator.json'), 'utf8')) as {
+    firestore: { rules: string };
+  };
   const applet = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'firebase-applet-config.json'), 'utf8')) as {
     firestoreDatabaseId: string;
   };
@@ -32,6 +35,11 @@ describe('Firebase multi-database configuration', () => {
     assert.match(clientFirebaseSource, /import\.meta\.env\.DEV/);
     assert.match(clientFirebaseSource, /connectFirestoreEmulator/);
     assert.match(clientStoreSource, /isAuthEmulatorActive && !isFirestoreEmulatorActive/);
+  });
+
+  it('uses a separate default-database-only emulator config because the official emulator cannot enforce named database rules', () => {
+    assert.equal(Array.isArray(emulatorJson.firestore), false);
+    assert.equal(emulatorJson.firestore.rules, 'firestore.rules');
   });
 
 });
