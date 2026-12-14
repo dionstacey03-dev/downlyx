@@ -24,6 +24,18 @@ BEGIN
   EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
   END;
 
+  BEGIN
+    PERFORM * FROM public.claim_downlyx_download_job('   ', 180);
+    RAISE EXCEPTION 'expected whitespace worker ID to be rejected';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
+  BEGIN
+    PERFORM * FROM public.claim_downlyx_download_job('qa-worker', 29);
+    RAISE EXCEPTION 'expected too-short lease duration to be rejected';
+  EXCEPTION WHEN SQLSTATE '22023' THEN NULL;
+  END;
+
   SELECT * INTO v_job FROM public.downlyx_download_jobs WHERE job_id = v_job_id;
   IF v_job.status <> 'queued' OR v_job.worker_id IS NOT NULL OR v_job.attempts <> 0 THEN
     RAISE EXCEPTION 'invalid claim arguments mutated a queued job';
@@ -107,7 +119,7 @@ BEGIN
     (job_id, owner_id, status, request)
   VALUES (v_job_id, 'qa-owner', 'queued', '{"url":"https://cdn.example.test/d.mp4"}');
 
-  SELECT * INTO v_job FROM public.claim_downlyx_download_job('qa-worker', 900);
+  SELECT * INTO v_job FROM public.claim_downlyx_download_job(' qa-worker ', 900);
   IF NOT FOUND OR v_job.job_id <> v_job_id THEN
     RAISE EXCEPTION 'valid worker did not claim the eligible job';
   END IF;
