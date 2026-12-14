@@ -2,8 +2,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
-import { getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
+import { cert, getApp, getApps, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 export interface VerifiedFirebaseUser {
   uid: string;
@@ -109,7 +110,47 @@ export function getFirebaseAdminApp(): App {
     return getApp();
   }
   const projectId = resolveFirebaseProjectId();
+  const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (rawServiceAccount) {
+    let serviceAccount: {
+      project_id?: string;
+      client_email?: string;
+      private_key?: string;
+    };
+    try {
+      serviceAccount = JSON.parse(rawServiceAccount) as typeof serviceAccount;
+    } catch {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid service-account JSON.');
+    }
+    if (
+      !serviceAccount.project_id ||
+      !serviceAccount.client_email ||
+      !serviceAccount.private_key ||
+      serviceAccount.project_id !== projectId
+    ) {
+      throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON is incomplete or belongs to a different Firebase project.');
+    }
+    return initializeApp({
+      credential: cert({
+        projectId: serviceAccount.project_id,
+        clientEmail: serviceAccount.client_email,
+        privateKey: serviceAccount.private_key.replace(/\\n/g, '\n'),
+      }),
+      projectId,
+    });
+  }
+  // Google-hosted runtimes may provide Application Default Credentials.
+  // Render deployments should use FIREBASE_SERVICE_ACCOUNT_JSON instead.
   return initializeApp({ projectId });
+}
+
+export const FIRESTORE_CLIENT_DATABASE_ID =
+  process.env.FIRESTORE_CLIENT_DATABASE_ID?.trim() ||
+  'ai-studio-downlyx-d7ccf814-05b9-4dfc-973c-43138707d897';
+
+export function getFirebaseAdminFirestore(databaseId?: string): Firestore {
+  const app = getFirebaseAdminApp();
+  return databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 }
 
 function mapDecodedToken(decoded: DecodedIdToken): VerifiedFirebaseUser {
@@ -203,8 +244,9 @@ export async function verifyFirebaseIdToken(
 
   const revokedBeforeSec = revokedBeforeSecByUid.get(user.uid);
   if (revokedBeforeSec !== undefined) {
-    const tokenTimestampSec = Math.max(user.issuedAtSeconds, user.authTimeSeconds);
-    if (tokenTimestampSec < revokedBeforeSec) {
+    // Token refresh updates iat but does not create a new authenticated session.
+    // Compare auth_time so a refreshed token from the revoked session stays blocked.
+    if (user.authTimeSeconds <= revokedBeforeSec) {
       throw new FirebaseTokenVerificationError(
         'Session token has been revoked. Please sign in again.',
         401,
@@ -255,9 +297,11 @@ export async function deleteFirebaseUserAccount(
   uid: string,
   options?: { exactToken?: string }
 ): Promise<void> {
+  // Revoke refresh tokens before deleting the identity, but do not mark the UID
+  // permanently deleted until Firebase confirms deletion. Otherwise a transient
+  // Admin API failure would lock the user out of retrying the operation.
   await revokeFirebaseUserRefreshTokens(uid, {
     exactToken: options?.exactToken,
-    accountDeleted: true,
   });
 
   try {
@@ -267,17 +311,21 @@ export async function deleteFirebaseUserAccount(
       typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: unknown }).code)
         : '';
-    if (code === 'auth/user-not-found') return;
-    console.error(
-      'Firebase account deletion failed:',
-      isIamUnavailableError(err) ? 'admin-permission-or-credential-error' : 'admin-api-error'
-    );
-    throw new FirebaseTokenVerificationError(
-      'Account deletion could not be confirmed. Please retry.',
-      503,
-      'auth/account-deletion-unavailable'
-    );
+    if (code !== 'auth/user-not-found') {
+      console.error(
+        'Firebase account deletion failed:',
+        isIamUnavailableError(err) ? 'admin-permission-or-credential-error' : 'admin-api-error'
+      );
+      throw new FirebaseTokenVerificationError(
+        'Account deletion could not be confirmed. Please retry.',
+        503,
+        'auth/account-deletion-unavailable'
+      );
+    }
   }
+
+  // The account is now confirmed absent, including the idempotent not-found case.
+  markUserSessionRevoked(uid, Date.now(), { accountDeleted: true });
 }
 
 export async function revokeFirebaseUserRefreshTokens(
@@ -346,6 +394,25 @@ export function createFirebaseAuthMiddleware(customVerifier?: TokenVerifierFn) {
         code: 'auth/invalid-token',
       });
     }
+  };
+}
+
+export function requireRecentAuthentication(maxAgeSeconds = 300) {
+  return function enforceRecentAuthentication(
+    req: FirebaseAuthRequest,
+    res: Response,
+    next: NextFunction
+  ) {
+    const authTime = req.authUser?.authTimeSeconds;
+    const ageSeconds = typeof authTime === 'number' ? Date.now() / 1000 - authTime : Infinity;
+    if (typeof authTime !== 'number' || !Number.isFinite(authTime) || authTime <= 0 || ageSeconds < -60 || ageSeconds > maxAgeSeconds) {
+      res.status(401).json({
+        error: 'Please re-authenticate before deleting your account.',
+        code: 'auth/recent-login-required',
+      });
+      return;
+    }
+    next();
   };
 }
 

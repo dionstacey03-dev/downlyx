@@ -12,11 +12,13 @@ import {
   createFirebaseAuthMiddleware,
   deleteFirebaseUserAccount,
   requireVerifiedEmail,
+  requireRecentAuthentication,
   revokeFirebaseUserRefreshTokens,
   type FirebaseAuthRequest,
   type TokenVerifierFn,
 } from '../security/firebaseAdmin.ts';
 import { createRateLimiter } from '../security/urlSecurity.ts';
+import { getUserProfile } from '../storage/userBrowserDataStore.ts';
 import { analyzeUrlIntelligence } from '../services/urlIntelligenceService.ts';
 import { MediaWorkerManager } from '../worker/mediaWorkerManager.ts';
 import {
@@ -111,7 +113,7 @@ export function createMediaRouter(options?: MediaRouterOptions) {
   router.get('/health', (_req, res) => {
     res.json({
       ok: true,
-      phase: 4,
+      phase: 5,
       service: 'downlyx-media-engine',
       authProvider: 'firebase',
       workerIsolation: workerManager.getWorkerIsolationSummary(),
@@ -119,6 +121,23 @@ export function createMediaRouter(options?: MediaRouterOptions) {
   });
 
   // Legacy anonymous session endpoint disabled after Phase 4 Firebase migration
+  router.get('/ready', async (_req, res) => {
+    try {
+      await getUserPreferences('__health_check__');
+      await getUserProfile('__health_check__');
+      res.status(200).json({
+        ready: true,
+        storage: (process.env.DOWNLYX_DATA_STORE || 'firestore').toLowerCase(),
+        jobRuntime: 'process-local',
+      });
+    } catch {
+      res.status(503).json({
+        ready: false,
+        storage: 'unavailable',
+      });
+    }
+  });
+
   router.post('/session', (_req, res) => {
     res.status(410).json({
       error:
@@ -154,6 +173,7 @@ export function createMediaRouter(options?: MediaRouterOptions) {
   router.delete(
     '/account',
     requireFirebaseAuth,
+    requireRecentAuthentication(),
     async (req: FirebaseAuthRequest, res) => {
       const uid = req.authUser!.uid;
       const bearer = req.headers.authorization?.slice('Bearer '.length).trim();
@@ -625,4 +645,9 @@ export function createMediaRouter(options?: MediaRouterOptions) {
   return router;
 }
 
-export const mediaRouter = createMediaRouter();
+const defaultWorkerManager = new MediaWorkerManager();
+export const mediaRouter = createMediaRouter({ workerManager: defaultWorkerManager });
+
+export async function shutdownMediaWorkers(): Promise<void> {
+  await defaultWorkerManager.shutdown();
+}

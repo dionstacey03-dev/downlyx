@@ -7,7 +7,7 @@ import './index.css';
 
 const requiresApiOrigin =
   import.meta.env.PROD &&
-  window.location.hostname.endsWith('vercel.app') &&
+  import.meta.env.VITE_API_MODE !== 'same-origin' &&
   !isApiBaseConfigured;
 const needsConfiguration = !isFirebaseConfigured || requiresApiOrigin;
 
@@ -38,7 +38,7 @@ createRoot(document.getElementById('root')!).render(
           <p style={{ lineHeight: 1.7, color: '#b8c5d8' }}>
             { !isFirebaseConfigured
               ? 'The app is paused because the Firebase web API key is missing.'
-              : 'The app is paused because the Vercel frontend has no API origin configured.' }
+              : 'The app is paused because the production frontend has no API origin configured.' }
             Authentication and downloads cannot work until the deployment settings are complete.
           </p>
           <ol style={{ lineHeight: 1.9, color: '#d5deec', paddingLeft: '22px' }}>

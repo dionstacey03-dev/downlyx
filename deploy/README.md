@@ -1,74 +1,117 @@
 # DOWNLYX deployment notes
 
-## Current architecture
+## Current runtime architecture
 
-The web UI is a Vite build. The API is the Express application in `server.ts`
-and is **not** a Vercel serverless function. The frontend accepts a separate API
-origin through `VITE_API_BASE_URL`; the backend allowlists cross-origin browser
-requests using `DOWNLYX_ALLOWED_ORIGINS`. The API owns an in-process
-`MediaWorkerManager` and launches local worker child processes. The API's worker manager starts local child processes inside the API container.
-The separate worker image is a child-process runner that expects a job payload
-on stdin; without a queue/IPC adapter it cannot act as a standalone service.
-The Compose stack therefore does not start a no-op worker container.
+- **Vercel:** static Vite frontend only.
+- **API:** Express application in `server.ts`, deployed separately as a Docker
+  web service. It verifies Firebase ID tokens and owns authenticated user-data
+  endpoints.
+- **User data:** browser profile/download/activity and API history/preferences
+  use Firestore by default. PostgreSQL adapters for all these areas are
+  implemented behind `DOWNLYX_DATA_STORE=postgres`; switch only after the
+  Firestore migration is complete and reconciled.
+- **Media jobs:** `MediaWorkerManager` still keeps active job state in an
+  in-memory map and launches child processes inside the API container.
+- **Standalone worker image:** `deploy/Dockerfile.worker` is currently a
+  child-process runner, not a durable queue consumer. It is not ready to deploy
+  as an independent background worker.
+- **Object storage:** the private Neon Storage bucket exists, but the app does
+  not yet upload completed media to it or issue authenticated presigned URLs.
 
-## Build and run the API container
+A successful Vercel deployment is not a live DOWNLYX media service. The API,
+durable queue, worker, and private object-storage flow must all be deployed and
+verified separately.
 
-The repository-root `Dockerfile` builds the frontend and runs the Express API
-using Bun. It includes FFmpeg because the current worker manager starts local
-child processes inside the API container.
+## API container build and configuration
+
+The repository-root `Dockerfile` builds the Vite frontend and runs Express
+using Bun. It currently includes FFmpeg because the API's in-process worker
+manager launches local child processes.
+
+Required server-side configuration:
 
 1. Set a strong random `DOWNLYX_SESSION_SECRET` (at least 32 bytes).
-2. Set `VITE_FIREBASE_API_KEY` to the web API key from Firebase Project
-   Settings → General → Your apps. This is a public client configuration value;
-   restrict it with API-key and Firebase authorized-domain settings.
-3. Set `FIREBASE_PROJECT_ID` explicitly and enable Firebase Authentication
-   and Cloud Firestore in that project. The API stores account history and
-   preferences in the `downlyxUserData` collection using Firebase Admin
-   transactions; server-side Admin access bypasses client Firestore rules.
-4. Provide Firebase Admin Application Default Credentials. For local Compose,
-   create an untracked `firebase-admin.json` service-account file and ensure
-   it has the required Auth and Firestore permissions. Never commit it.
-5. Build and run with a container platform that supports read-only root files,
-   tmpfs, CPU/memory/PID limits, and secret mounts.
-6. Keep `TRUST_PROXY=false` unless the API is reachable only through a trusted
-   reverse proxy/load balancer that overwrites forwarding headers. If deployed
-   behind such a proxy, configure the correct hop count rather than blindly
-   trusting client-supplied `X-Forwarded-For` headers.
+2. Set `FIREBASE_PROJECT_ID` and the Firebase web API key
+   `VITE_FIREBASE_API_KEY`. The web API key is public client configuration,
+   not an authorization credential; restrict it in Google Cloud and configure
+   Firebase authorized domains.
+3. Enable Firebase Authentication and verify the email/password or OAuth
+   providers used by the application.
+4. Configure the host health check to use `/api/ready`; `/api/health` is a liveness-only endpoint. The API readiness check verifies the active user-data storage dependencies. Provide Firebase Admin credentials through the deployment's secret manager using `FIREBASE_SERVICE_ACCOUNT_JSON` (the full service-account JSON as one secret value). Its `project_id` must match `FIREBASE_PROJECT_ID`. Never commit the JSON or expose it to the Vite frontend.
+   They are still needed for Firebase Auth Admin operations and the temporary
+   Firestore migration/cleanup path. Never commit service-account JSON.
+5. Set `DOWNLYX_DATA_STORE=firestore` until the resumable migration has been
+   run and verified. For Neon mode, apply migrations 001-003, then set
+   `DOWNLYX_DATA_STORE=postgres` and provide a pooled, least-privilege
+   `DATABASE_URL` plus optional `DATABASE_POOL_MAX`. Never use a
+   `VITE_*` prefix for database credentials.
+6. While Firestore remains enabled, configure
+   `FIRESTORE_CLIENT_DATABASE_ID` to the named database in
+   `firebase-applet-config.json`. The API uses the default database for the
+   legacy history/preferences adapter and the named database for browser
+   profile/download/activity records. Local emulator mode uses the default
+   database.
+7. Set `DOWNLYX_ALLOWED_ORIGINS` to the exact Vercel frontend origins,
+   comma-separated. Unconfigured browser origins are rejected.
+8. Set `TRUST_PROXY=true` only when the API is behind the trusted Render
+   reverse proxy that overwrites forwarding headers. The Express app trusts
+   one proxy hop when enabled; do not expose the API directly with this flag.
+9. Use a read-only root filesystem, non-root user, bounded writable
+   `/tmp/downlyx-media-tmp`, and CPU/memory/PID limits. The current local
+   worker still needs this scratch volume. The API handles SIGTERM/SIGINT by
+   closing HTTP traffic, cancelling local jobs, and closing the Neon pool.
 
-Example local build:
+### Example local build
 
 ```sh
 docker build \
   --build-arg VITE_FIREBASE_API_KEY="$VITE_FIREBASE_API_KEY" \
   --build-arg VITE_API_BASE_URL="$VITE_API_BASE_URL" \
+  --build-arg VITE_API_MODE="$VITE_API_MODE" \
   -t downlyx-api .
 ```
 
-When the frontend and API are hosted separately, set the Vercel Production
-environment variable `VITE_API_BASE_URL` to the API origin (no trailing path),
-and set `DOWNLYX_ALLOWED_ORIGINS` on the API to the exact frontend origin,
-such as `https://your-app.vercel.app`. The API includes an explicit CORS
-allowlist; it intentionally rejects unconfigured browser origins.
+## Vercel frontend configuration
 
-The Compose file expects the local untracked `firebase-admin.json` file and
-the session secret to be supplied. It intentionally fails fast when required
-credentials are absent.
+Configure these Vercel environment variables for Production and the preview
+environments that should access the API:
 
-## Important remaining production work
+- `VITE_FIREBASE_API_KEY`: restricted Firebase web API key.
+- `VITE_API_MODE=external`: use the separately hosted API.
+- `VITE_API_BASE_URL`: HTTPS API origin, without an `/api` suffix.
 
-User history and preferences are persisted in Firestore. Download job
-state, active queue reservations, and completed-file metadata are still held by
-the API process and local temporary storage. A process restart or horizontal
-scale-out can lose active job state; a durable queue/job database is still
-required for reliable multi-instance production processing.
+On the API host, set `DOWNLYX_ALLOWED_ORIGINS` to the exact frontend origin(s),
+for example `https://your-app.vercel.app`. Do not use wildcard origins with
+authenticated endpoints.
 
-The current manager does not dispatch jobs to the standalone worker container.
-True network-isolated media processing requires a queue/IPC contract, durable
-job state, and a worker service that consumes jobs and returns results. The
-current process-level worker limits do not provide a separate network namespace.
-Do not expose the API as production-ready for arbitrary untrusted URL processing
-until the queue/worker architecture and its egress policy are enforced at runtime.
+The Vercel project does not host Express or FFmpeg. Do not point the frontend
+at a preview URL as its production API.
 
-Vercel's static frontend deployment alone does not host the Express API or
-FFmpeg worker. Configure a separately hosted API origin and route frontend
-`/api/*` requests to it before using authentication or downloads.
+## Firestore and Neon migration
+
+See [the Neon migration runbook](neon/README.md). The browser now calls the
+authenticated API; direct client access to `users` and
+`downlyxUserData` collections is denied by `firestore.rules`. Firebase Admin
+server operations bypass those rules and must continue enforcing ownership
+using the verified token UID.
+
+Do not switch `DOWNLYX_DATA_STORE` to PostgreSQL until the migration script
+has copied and reconciled both Firestore databases. Do not delete Firestore
+data during the first cutover.
+
+## Remaining production blockers
+
+1. Run and reconcile the resumable Firestore-to-Neon migration script against a Neon QA branch before production.
+2. Replace the in-memory media job map with durable PostgreSQL job state in the
+   API.
+3. Run a separate worker service that atomically claims jobs, renews leases,
+   handles cancellation/retries, and persists terminal results.
+4. Integrate private Neon Storage uploads and short-lived authenticated
+   download URLs. The bucket is not yet used by application code.
+5. Add worker network egress restrictions, resource limits, and deployment
+   smoke tests.
+6. Deploy API and worker services, configure Vercel/API origins and secrets,
+   and verify the full analyze → enqueue → process → download flow.
+
+Until these are complete, DOWNLYX should be treated as a development/preview
+application, not a production-ready multi-instance media-processing service.

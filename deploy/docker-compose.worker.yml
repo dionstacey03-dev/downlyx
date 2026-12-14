@@ -6,6 +6,7 @@ services:
       args:
         VITE_FIREBASE_API_KEY: "${VITE_FIREBASE_API_KEY:?Set VITE_FIREBASE_API_KEY from Firebase project settings}"
         VITE_API_BASE_URL: "${VITE_API_BASE_URL:-}"
+        VITE_API_MODE: "${VITE_API_MODE:-same-origin}"
     ports:
       - "3000:3000"
     environment:
@@ -14,6 +15,7 @@ services:
       TRUST_PROXY: "false"
       DOWNLYX_SESSION_SECRET: "${DOWNLYX_SESSION_SECRET:?Set a strong DOWNLYX_SESSION_SECRET}"
       FIREBASE_PROJECT_ID: "${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID from Firebase project settings}"
+      FIRESTORE_CLIENT_DATABASE_ID: "${FIRESTORE_CLIENT_DATABASE_ID:-ai-studio-downlyx-d7ccf814-05b9-4dfc-973c-43138707d897}"
       DOWNLYX_ALLOWED_ORIGINS: "${DOWNLYX_ALLOWED_ORIGINS:-}"
       GOOGLE_APPLICATION_CREDENTIALS: /run/secrets/firebase_admin
       TMPDIR: /tmp/downlyx-media-tmp
@@ -30,7 +32,7 @@ services:
     mem_limit: 1g
     pids_limit: 128
     tmpfs:
-      - /tmp/downlyx-media-tmp:rw,noexec,nosuid,nodev,size=384m,mode=0700
+      - /tmp/downlyx-media-tmp:rw,noexec,nosuid,nodev,size=384m,uid=10001,gid=10001,mode=0700
 
 networks:
   downlyx-app-net:

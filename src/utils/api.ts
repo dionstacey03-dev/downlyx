@@ -4,8 +4,9 @@ function normalizeApiBase(value: string): string {
   if (!value) return '';
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
-    if (url.username || url.password) return '';
+    const secureProtocol = url.protocol === 'https:' || (!import.meta.env.PROD && url.protocol === 'http:');
+    if (!secureProtocol) return '';
+    if (url.username || url.password || url.pathname !== '/' || url.search || url.hash) return '';
     return url.toString().replace(/\/+$/, '');
   } catch {
     return '';

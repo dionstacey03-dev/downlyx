@@ -190,6 +190,7 @@ async function withPhase3ApiServer(
     tempDir: string;
     fileTtlMs?: number;
     maxConcurrentPerOwner?: number;
+    maxConcurrentTotal?: number;
     maxTotalStorageBytes?: number;
     customStreamOpener?: WorkerTestOverrides['customStreamOpener'];
   },
@@ -199,6 +200,7 @@ async function withPhase3ApiServer(
     tempDir: options.tempDir,
     fileTtlMs: options.fileTtlMs ?? 60_000,
     maxConcurrentPerOwner: options.maxConcurrentPerOwner ?? 3,
+    maxConcurrentTotal: options.maxConcurrentTotal,
     maxTotalStorageBytes: options.maxTotalStorageBytes,
     disableAutoSweeper: true,
     customExecutor: async (input, onEvent, signal) => {
@@ -769,6 +771,57 @@ describe('DOWNLYX Phase 3: Secure Media Download Engine', () => {
     }
   });
 
+  it('removes completed jobs from the API list when the user deletes them', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'downlyx-t11-delete-'));
+    try {
+      await withPhase3ApiServer(
+        {
+          tempDir,
+          fileTtlMs: 5_000,
+          customStreamOpener: async () =>
+            createMockIncomingMessage({
+              statusCode: 200,
+              headers: {
+                'content-type': 'video/mp4',
+                'content-length': String(sampleMp4Buffer.length),
+              },
+              chunks: [sampleMp4Buffer],
+            }),
+        },
+        async (baseUrl, manager) => {
+          const token = makeTestFirebaseToken('uid-delete-completed');
+          const startRes = await fetch(`${baseUrl}/api/downloads`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              url: 'https://cdn.example.com/media/delete-completed.mp4',
+              targetFormat: 'MP4',
+              userConfirmedPermission: true,
+            }),
+          });
+          assert.equal(startRes.status, 202);
+          const { job } = (await startRes.json()) as { job: DownloadJob };
+          const done = await pollJobUntilDone(baseUrl, job.id, token);
+          assert.equal(done.status, 'completed');
+
+          const deleteRes = await fetch(`${baseUrl}/api/downloads/${job.id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          assert.equal(deleteRes.status, 200);
+          assert.equal(manager.listJobsForOwner('uid-delete-completed').length, 0);
+          assert.equal(manager.getJobForOwner(job.id, 'uid-delete-completed').ok, false);
+          assert.equal(fs.readdirSync(tempDir).length, 0);
+        }
+      );
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('cleans up expired temporary download files via TTL sweeper', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'downlyx-t11-'));
     try {
@@ -813,13 +866,70 @@ describe('DOWNLYX Phase 3: Secure Media Download Engine', () => {
           await manager.cleanupExpiredFiles();
 
           assert.equal(fs.readdirSync(tempDir).length, 0);
+          assert.equal(manager.listJobsForOwner('uid-ttl').length, 0);
+          assert.equal(manager.getJobForOwner(job.id, 'uid-ttl').ok, false);
           const expiredFetch = await fetch(`${baseUrl}${done.downloadUrl}`, {
             headers: {
               Authorization: `Bearer ${token}`,
               'X-Download-Token': done.downloadToken!,
             },
           });
-          assert.equal(expiredFetch.status, 403);
+          assert.equal(expiredFetch.status, 404);
+        }
+      );
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  it('enforces a global worker concurrency cap across different owners', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'downlyx-t12-global-'));
+    try {
+      await withPhase3ApiServer(
+        {
+          tempDir,
+          maxConcurrentPerOwner: 3,
+          maxConcurrentTotal: 1,
+          customStreamOpener: async () =>
+            createMockIncomingMessage({
+              statusCode: 200,
+              headers: {
+                'content-type': 'video/mp4',
+                'content-length': String(sampleMp4Buffer.length),
+              },
+              chunks: [
+                sampleMp4Buffer.subarray(0, 512),
+                sampleMp4Buffer.subarray(512),
+              ],
+              chunkDelayMs: 500,
+            }),
+        },
+        async (baseUrl) => {
+          const tokenOne = makeTestFirebaseToken('uid-global-one');
+          const tokenTwo = makeTestFirebaseToken('uid-global-two');
+          const startJob = (token: string, file: string) =>
+            fetch(`${baseUrl}/api/downloads`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                url: `https://cdn.example.com/media/${file}.mp4`,
+                targetFormat: 'MP4',
+                userConfirmedPermission: true,
+              }),
+            });
+
+          const firstResponse = await startJob(tokenOne, 'global-one');
+          assert.equal(firstResponse.status, 202);
+          const { job } = (await firstResponse.json()) as { job: DownloadJob };
+
+          const secondResponse = await startJob(tokenTwo, 'global-two');
+          assert.equal(secondResponse.status, 429);
+
+          const done = await pollJobUntilDone(baseUrl, job.id, tokenOne);
+          assert.equal(done.status, 'completed');
         }
       );
     } finally {
@@ -834,6 +944,7 @@ describe('DOWNLYX Phase 3: Secure Media Download Engine', () => {
         {
           tempDir,
           maxConcurrentPerOwner: 3,
+          maxConcurrentTotal: 3,
           maxTotalStorageBytes: 500 * 1024 * 1024,
           customStreamOpener: async () =>
             createMockIncomingMessage({

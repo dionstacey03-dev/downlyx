@@ -10,7 +10,10 @@
     "preview": "vite preview",
     "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit",
-    "test": "tsx --test --test-concurrency=1 tests/*.test.ts"
+    "lint:rules": "eslint firestore.rules",
+    "test": "tsx --test --test-concurrency=1 tests/*.test.ts",
+    "test:postgres": "tsx --test --test-concurrency=1 tests/postgres/*.test.ts",
+    "migrate:firestore-to-neon": "tsx scripts/migrate-firestore-to-neon.ts"
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
@@ -24,6 +27,7 @@
     "firebase-admin": "^14.6.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "postgres": "^3.4.9",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"

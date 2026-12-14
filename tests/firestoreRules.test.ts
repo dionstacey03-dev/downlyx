@@ -35,32 +35,25 @@ describe('Phase 4: Firestore Security Rules & Blueprint Validation', () => {
     assert.match(rules, /match \/activity\/\{activityId\}/);
   });
 
-  it('enforces default-deny, email verification, PII list denial, immutable fields, and strict allowlists', () => {
-    // 1. Default deny catch-all
+  it('denies direct client access to user data and preserves global default-deny', () => {
+    assert.ok(rules.includes('match /users/{uid} {'));
+    assert.ok(rules.includes('match /downloads/{downloadId} {'));
+    assert.ok(rules.includes('match /activity/{activityId} {'));
+    assert.ok(rules.includes('match /downlyxUserData/{documentId} {'));
     assert.match(rules, /match \/\{document=\*\*\}[\s\S]*allow read, write: if false;/);
-
-    // 2. User listing blocked to prevent PII scraping
-    assert.match(rules, /match \/users\/\{uid\}[\s\S]*allow list: if false;/);
-
-    // 3. Verified email gate for writes and private subcollection access
-    assert.match(rules, /request\.auth\.token\.email_verified == true/);
-
-    // 4. Immutable identity & timestamp anchors
-    assert.match(rules, /incoming\(\)\.uid == existing\(\)\.uid/);
-    assert.match(rules, /incoming\(\)\.email == existing\(\)\.email/);
-    assert.match(rules, /incoming\(\)\.createdAt == existing\(\)\.createdAt/);
-    assert.match(rules, /incoming\(\)\.updatedAt == request\.time/);
-
-    // 5. Terminal download states locked & activity log append-only
-    assert.match(
-      rules,
-      /!\(existing\(\)\.status in \['completed', 'failed', 'permanently_failed', 'cancelled'\]\)/
-    );
-    assert.match(rules, /match \/activity\/\{activityId\}[\s\S]*allow update: if false;/);
-
-    // 6. Strict keys().hasOnly prevents privilege escalation fields (e.g., role, isAdmin)
-    assert.match(rules, /data\.keys\(\)\.hasOnly\(\[/);
-    assert.match(rules, /'autoRetry'/);
-    assert.doesNotMatch(rules, /isAdmin|subscriptionTier|credits/);
+    assert.ok((rules.match(/allow read, write: if false;/g) ?? []).length >= 5);
+    assert.doesNotMatch(rules, /request\.auth/);
+    assert.doesNotMatch(rules, /allow (read|write|list): if isVerifiedOwner/);
   });
+
+  it('keeps download and activity subcollections server-only', () => {
+    const downloadStart = rules.indexOf('match /downloads/{downloadId} {');
+    const activityStart = rules.indexOf('match /activity/{activityId} {');
+    const downloadRule = rules.slice(downloadStart, rules.indexOf('\n      }', downloadStart));
+    const activityRule = rules.slice(activityStart, rules.indexOf('\n      }', activityStart));
+
+    assert.match(downloadRule, /allow read, write: if false;/);
+    assert.match(activityRule, /allow read, write: if false;/);
+  });
+
 });

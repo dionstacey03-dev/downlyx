@@ -3,15 +3,29 @@ import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { mediaRouter } from './server/routes/media.ts';
+import { mediaRouter, shutdownMediaWorkers } from './server/routes/media.ts';
+import { closePostgres } from './server/storage/postgresClient.ts';
+import { createUserDataRouter } from './server/routes/userData.ts';
+import { registerApiNotFoundHandler, registerSpaFallback } from './server/httpRouting.ts';
 import { assertSessionSecretConfigured } from './server/security/sessionAuth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+function assertDataStoreConfigured(): void {
+  const configuredStore = (process.env.DOWNLYX_DATA_STORE || 'firestore').trim().toLowerCase();
+  if (configuredStore !== 'firestore' && configuredStore !== 'postgres') {
+    throw new Error('DOWNLYX_DATA_STORE must be either "firestore" or "postgres".');
+  }
+  if (configuredStore === 'postgres' && !process.env.DATABASE_URL) {
+    throw new Error('DATABASE_URL is required when DOWNLYX_DATA_STORE=postgres.');
+  }
+}
+
 async function createServer() {
   // Validate security-critical configuration before opening the listener.
   assertSessionSecretConfigured();
+  assertDataStoreConfigured();
   const app = express();
   const port = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
@@ -109,6 +123,7 @@ async function createServer() {
   });
 
   app.use('/api', mediaRouter);
+  app.use('/api', createUserDataRouter());
 
   // Keep API failures in a consistent, sanitized JSON envelope. The original
   // exception is logged by type only; request secrets and upstream URLs are
@@ -145,6 +160,8 @@ async function createServer() {
     }
   );
 
+  registerApiNotFoundHandler(app);
+
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -157,15 +174,47 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('/{*splat}', (_req, res) => {
-      res.sendFile(path.join(distDir, 'index.html'));
-    });
+    registerSpaFallback(app, distDir);
   }
 
-  app.listen(port, '0.0.0.0', () => {
+  const httpServer = app.listen(port, '0.0.0.0', () => {
     console.log(`DOWNLYX server listening on http://0.0.0.0:${port}`);
   });
+
+  let shutdownStarted = false;
+  const shutdown = (signal: string) => {
+    if (shutdownStarted) return;
+    shutdownStarted = true;
+    console.log(`DOWNLYX received ${signal}; beginning graceful shutdown.`);
+
+    const forceExit = setTimeout(() => {
+      console.error('DOWNLYX graceful shutdown timed out.');
+      process.exit(1);
+    }, 15_000);
+    forceExit.unref();
+
+    httpServer.close(async (error) => {
+      if (error) {
+        console.error('HTTP server shutdown failed:', error.name);
+        process.exitCode = 1;
+      }
+      try {
+        await shutdownMediaWorkers();
+        await closePostgres();
+      } catch (shutdownError) {
+        console.error(
+          'DOWNLYX dependency shutdown failed:',
+          shutdownError instanceof Error ? shutdownError.name : 'UnknownError'
+        );
+        process.exitCode = 1;
+      } finally {
+        clearTimeout(forceExit);
+      }
+    });
+  };
+
+  process.once('SIGTERM', () => shutdown('SIGTERM'));
+  process.once('SIGINT', () => shutdown('SIGINT'));
 }
 
 createServer().catch((err) => {

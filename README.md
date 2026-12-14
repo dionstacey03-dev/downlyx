@@ -7,20 +7,21 @@ DOWNLYX is a media utility web application for analyzing URLs and securely proce
 - React, TypeScript, Vite, and Tailwind CSS
 - Express API
 - Firebase Authentication for identity and ID-token verification
-- Firestore for account history and preferences in the current backend
+- Firebase Authentication for identity; authenticated user-data API backed by Firestore or Neon PostgreSQL via `DOWNLYX_DATA_STORE`
 - FFmpeg/FFprobe and isolated child processes for media processing
 - Docker for API deployment
 
 ## Development
 
-Requirements: Node.js, Bun, FFmpeg/FFprobe, and Firebase project configuration for authenticated API workflows.
+Requirements: Node.js, Bun, FFmpeg/FFprobe, and Firebase project configuration for authenticated API workflows. For isolated local development, copy `.env.example` to `.env`, set a real local `DOWNLYX_SESSION_SECRET`, and start both Firebase emulators before the app:
 
 ```bash
+firebase --config firebase.emulator.json emulators:start --only auth,firestore
 bun install --frozen-lockfile
 bun run dev
 ```
 
-The development server runs the Express API and frontend development workflow as configured by the repository.
+The browser and Admin SDKs can connect to the local Auth and Firestore emulators using the optional emulator variables in `.env`. Emulator bindings are ignored in production builds. The development server runs the Express API and frontend workflow as configured by the repository.
 
 ## Validation
 
@@ -42,7 +43,7 @@ Never commit service-account credentials, signing secrets, or production databas
 
 Vercel is currently configured for the static Vite frontend. It does not run the Express API or the FFmpeg worker. The API must be deployed separately and configured through `VITE_API_BASE_URL`.
 
-The Neon SQL files are a migration foundation, not a completed database cutover. The current runtime data adapter still uses Firestore. Follow [the Neon migration plan](deploy/neon/README.md) before switching production data storage.
+Neon migrations 001-003 and PostgreSQL adapters for history, preferences, profiles, download history, and activity are present. Browser user-data operations now go through authenticated API routes; direct client Firestore access is denied by rules. The default remains Firestore until `DOWNLYX_DATA_STORE=postgres` is set after the resumable migration is verified. Durable media-job execution and private object-storage integration are still outstanding. Follow [the Neon migration plan](deploy/neon/README.md); do not switch production storage before the migration is verified.
 
 ## Production readiness
 
