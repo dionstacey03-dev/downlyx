@@ -174,7 +174,7 @@ export async function upsertPostgresUserDownload(
   const createdAt = toDate(normalized.createdAt);
   const updatedAt = toDate(normalized.updatedAt);
   await sql`
-    INSERT INTO public.downlyx_user_download_history
+    INSERT INTO public.downlyx_user_download_history AS current_download
       (owner_id, download_id, payload, created_at, updated_at)
     VALUES (
       ${uid}, ${downloadId}, ${JSON.stringify(normalized)}::jsonb,
@@ -185,7 +185,7 @@ export async function upsertPostgresUserDownload(
       payload = EXCLUDED.payload,
       updated_at = EXCLUDED.updated_at
     WHERE COALESCE(
-      public.downlyx_user_download_history.payload ->> 'status',
+      current_download.payload ->> 'status',
       ''
     ) NOT IN ('completed', 'failed', 'permanently_failed', 'cancelled')
   `;
