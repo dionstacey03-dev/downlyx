@@ -255,9 +255,11 @@ export async function deleteFirebaseUserAccount(
   uid: string,
   options?: { exactToken?: string }
 ): Promise<void> {
+  // Revoke refresh tokens before deleting the identity, but do not mark the UID
+  // permanently deleted until Firebase confirms deletion. Otherwise a transient
+  // Admin API failure would lock the user out of retrying the operation.
   await revokeFirebaseUserRefreshTokens(uid, {
     exactToken: options?.exactToken,
-    accountDeleted: true,
   });
 
   try {
@@ -267,17 +269,21 @@ export async function deleteFirebaseUserAccount(
       typeof err === 'object' && err !== null && 'code' in err
         ? String((err as { code?: unknown }).code)
         : '';
-    if (code === 'auth/user-not-found') return;
-    console.error(
-      'Firebase account deletion failed:',
-      isIamUnavailableError(err) ? 'admin-permission-or-credential-error' : 'admin-api-error'
-    );
-    throw new FirebaseTokenVerificationError(
-      'Account deletion could not be confirmed. Please retry.',
-      503,
-      'auth/account-deletion-unavailable'
-    );
+    if (code !== 'auth/user-not-found') {
+      console.error(
+        'Firebase account deletion failed:',
+        isIamUnavailableError(err) ? 'admin-permission-or-credential-error' : 'admin-api-error'
+      );
+      throw new FirebaseTokenVerificationError(
+        'Account deletion could not be confirmed. Please retry.',
+        503,
+        'auth/account-deletion-unavailable'
+      );
+    }
   }
+
+  // The account is now confirmed absent, including the idempotent not-found case.
+  markUserSessionRevoked(uid, Date.now(), { accountDeleted: true });
 }
 
 export async function revokeFirebaseUserRefreshTokens(
@@ -346,6 +352,25 @@ export function createFirebaseAuthMiddleware(customVerifier?: TokenVerifierFn) {
         code: 'auth/invalid-token',
       });
     }
+  };
+}
+
+export function requireRecentAuthentication(maxAgeSeconds = 300) {
+  return function enforceRecentAuthentication(
+    req: FirebaseAuthRequest,
+    res: Response,
+    next: NextFunction
+  ) {
+    const authTime = req.authUser?.authTimeSeconds;
+    const ageSeconds = typeof authTime === 'number' ? Date.now() / 1000 - authTime : Infinity;
+    if (!Number.isFinite(authTime) || authTime <= 0 || ageSeconds < -60 || ageSeconds > maxAgeSeconds) {
+      res.status(401).json({
+        error: 'Please re-authenticate before deleting your account.',
+        code: 'auth/recent-login-required',
+      });
+      return;
+    }
+    next();
   };
 }
 
