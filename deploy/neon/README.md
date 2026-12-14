@@ -63,15 +63,18 @@ connection string in the API runtime or in a VITE_* variable.
    history, preferences, profiles, download history, and activity. The default
    remains Firestore; keep `DOWNLYX_DATA_STORE=firestore` until the migration
    is verified.
-2. Implement and run a one-time, resumable migration from both Firestore
-   databases: the default database's `downlyxUserData` history/preferences
-   and the named database's `users/{uid}` profile, downloads, and activity
-   subcollections. Use stable Firebase UIDs, preserve document IDs and
-   timestamps, reconcile duplicate history entries, and report counts and
-   checksums for each source. Do not delete Firestore records.
-3. Verify row counts and checksums, run authenticated read/write smoke tests
-   against Neon, and only then switch the API and worker to
-   `DOWNLYX_DATA_STORE=postgres`.
+2. Run the resumable migration script against a Neon QA branch first. Preview
+   with `bun run migrate:firestore-to-neon`; apply with
+   `bun run migrate:firestore-to-neon -- --apply`. The script reads the default
+   database's `downlyxUserData` history/preferences and the named database's
+   `users/{uid}` profile, downloads, and activity subcollections. It preserves
+   Firebase UIDs, document IDs, and timestamps, reports per-source checksums,
+   and never deletes Firestore records. The default mode is insert-only;
+   `--overwrite` is an explicit destructive-to-Neon option and should be used
+   only when Firestore is confirmed as the source of truth.
+3. Compare the script's source counts/checksums with Neon row counts, review
+   skipped conflicts, run authenticated read/write smoke tests against Neon,
+   and only then switch the API and worker to `DOWNLYX_DATA_STORE=postgres`.
 4. Implement durable job persistence in the API and a separate queue-consuming
    worker. The worker must claim jobs through the database function, renew
    leases, observe cancellation, and persist terminal results.
@@ -100,10 +103,11 @@ be verified against the Neon QA branch before production cutover.
 The authenticated user-data API now routes browser profile/download/activity
 operations through the Express API. Firestore client rules deny direct browser
 access. Both Firestore and Neon adapters are available behind
-`DOWNLYX_DATA_STORE`, which defaults to Firestore. The resumable Firestore
-migration, durable job runtime, private object-storage upload/download flow,
-API host, worker service, and production environment variables remain
-outstanding.
+`DOWNLYX_DATA_STORE`, which defaults to Firestore. A resumable, insert-only by
+default Firestore-to-Neon migration script with per-source checksums is
+implemented but has not yet been run or reconciled against the Neon QA branch.
+The durable job runtime, private object-storage upload/download flow, API host,
+worker service, and production environment variables remain outstanding.
 
 The Render workspace currently has no DOWNLYX API or worker service. The
 Vercel project exists but has no API environment variables configured. A
