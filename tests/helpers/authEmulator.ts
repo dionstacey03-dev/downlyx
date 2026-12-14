@@ -5,6 +5,7 @@ import path from 'node:path';
 export interface EmulatorHandle {
   url: string;
   hostPort: string;
+  firestoreHostPort: string;
   stop: () => Promise<void>;
 }
 
@@ -21,16 +22,37 @@ async function isEmulatorReachable(baseUrl: string, projectId: string): Promise<
   }
 }
 
+async function isFirestoreEmulatorReachable(hostPort: string, projectId: string): Promise<boolean> {
+  try {
+    const res = await fetch(
+      `http://${hostPort}/v1/projects/${projectId}/databases/(default)/documents`
+    );
+    // A 4xx response still proves that the emulator is listening.
+    return res.status < 500;
+  } catch {
+    return false;
+  }
+}
+
 export async function ensureAuthEmulator(
   projectId = DEFAULT_PROJECT_ID
 ): Promise<EmulatorHandle> {
   const hostPort = '127.0.0.1:9099';
+  const firestoreHostPort = '127.0.0.1:8080';
   const url = `http://${hostPort}`;
+  const authAlreadyRunning = await isEmulatorReachable(url, projectId);
+  const firestoreAlreadyRunning = await isFirestoreEmulatorReachable(firestoreHostPort, projectId);
+  const missing = [
+    ...(!authAlreadyRunning ? ['auth'] : []),
+    ...(!firestoreAlreadyRunning ? ['firestore'] : []),
+  ];
 
-  if (await isEmulatorReachable(url, projectId)) {
+  process.env.FIRESTORE_EMULATOR_HOST = firestoreHostPort;
+  if (missing.length === 0) {
     return {
       url,
       hostPort,
+      firestoreHostPort,
       stop: async () => {},
     };
   }
@@ -40,7 +62,7 @@ export async function ensureAuthEmulator(
 
   proc = spawn(
     'firebase',
-    ['emulators:start', '--only', 'auth', '--project', projectId],
+    ['emulators:start', '--only', missing.join(','), '--project', projectId],
     {
       cwd: process.cwd(),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -55,17 +77,21 @@ export async function ensureAuthEmulator(
     logs += d.toString();
   });
 
-  const deadline = Date.now() + 25_000;
+  const deadline = Date.now() + 35_000;
   while (Date.now() < deadline) {
     if (proc.exitCode !== null) {
       throw new Error(
-        `Firebase Auth Emulator exited prematurely (${proc.exitCode}):\n${logs}`
+        `Firebase Emulator Suite exited prematurely (${proc.exitCode}):\n${logs}`
       );
     }
-    if (await isEmulatorReachable(url, projectId)) {
+    const authReady = authAlreadyRunning || await isEmulatorReachable(url, projectId);
+    const firestoreReady =
+      firestoreAlreadyRunning || await isFirestoreEmulatorReachable(firestoreHostPort, projectId);
+    if (authReady && firestoreReady) {
       return {
         url,
         hostPort,
+        firestoreHostPort,
         stop: async () => {
           if (!proc || proc.exitCode !== null) return;
           await new Promise<void>((resolve) => {
@@ -99,7 +125,7 @@ export async function ensureAuthEmulator(
   } catch {
     // ignore
   }
-  throw new Error(`Timed out waiting for Firebase Auth Emulator:\n${logs}`);
+  throw new Error(`Timed out waiting for Firebase Emulator Suite:\n${logs}`);
 }
 
 export async function clearAuthEmulatorAccounts(
